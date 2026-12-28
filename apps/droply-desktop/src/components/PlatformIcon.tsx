@@ -50,10 +50,10 @@ export function PlatformIcon({
 export function platformBadgeClasses(platform: Platform): string {
   switch (platform) {
     case 'instagram':
-      return 'bg-pink-500/15 text-pink-300 border-pink-500/30';
+      return 'bg-pink-500/15 text-pink-700 dark:text-pink-300 border-pink-500/30';
     case 'tiktok':
-      return 'bg-cyan-400/15 text-cyan-200 border-cyan-400/30';
+      return 'bg-cyan-400/15 text-cyan-800 dark:text-cyan-200 border-cyan-400/30';
     case 'youtube':
-      return 'bg-red-500/15 text-red-300 border-red-500/30';
+      return 'bg-red-500/15 text-red-700 dark:text-red-300 border-red-500/30';
   }
 }

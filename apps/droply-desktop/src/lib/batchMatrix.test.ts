@@ -58,6 +58,14 @@ test('video tidak kompatibel di posisi kedua memblokir seluruh batch, tetapi dra
   assert.doesNotThrow(() => createBatchRecords(matrix, '', request.strategy, 'draft'));
 });
 
+test('jadwal memberi jeda berurutan antar postingan, draf tidak ikut terjadwal', () => {
+  const matrix = planBatchMatrix(input({ mediaItems: [] }));
+  const schedule = { at: 1_000_000, gapMs: 60_000 };
+  const scheduled = createBatchRecords(matrix, '', 'shared', 'queued', schedule).targets;
+  assert.deepEqual(scheduled.map((target) => [target.status, target.scheduledAt]), [['scheduled', 1_000_000], ['scheduled', 1_060_000]]);
+  assert.ok(createBatchRecords(matrix, '', 'shared', 'draft', schedule).targets.every((target) => target.status === 'draft' && !target.scheduledAt));
+});
+
 test('simulasi tanpa file bisa dicoba, dan target terputus dipulihkan sebagai dijeda tanpa kehilangan offset', () => {
   const matrix = planBatchMatrix(input({ mediaItems: [] }));
   assert.equal(matrix.hasBlockers, false);

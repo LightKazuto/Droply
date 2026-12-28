@@ -31,6 +31,8 @@ export interface DesktopAccountRecord extends AccountRecord {
 
 export interface DesktopPostTargetRecord extends PostTargetRecord {
   accountHandle?: string;
+  /** Jam mulai untuk status 'scheduled'. */
+  scheduledAt?: number;
   accountDisplayName?: string;
   overrideMode?: OverrideMode;
   resolvedTitle?: string;

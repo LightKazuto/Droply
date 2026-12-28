@@ -169,18 +169,18 @@ export function AiCaptionStudio({
       aria-modal="true"
       aria-label="ClassAI Caption Studio"
     >
-      <div className="w-full md:max-w-2xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-2xl bg-[#101228] border border-white/15 shadow-[0_25px_80px_rgba(0,0,0,0.65)] overflow-hidden">
+      <div className="w-full md:max-w-2xl max-h-[92vh] flex flex-col rounded-t-3xl md:rounded-2xl bg-raised border border-tint/15 shadow-[0_25px_80px_rgba(0,0,0,0.65)] overflow-hidden">
         {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-white/[0.08] bg-[#141731]">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-tint/[0.08] bg-raised">
           <div className="flex items-center gap-2.5">
             <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-[#8B5CF6] to-[#4F46E5] flex items-center justify-center">
-              <Sparkles className="w-4.5 h-4.5 text-white" />
+              <Sparkles className="w-4.5 h-4.5 text-strong" />
             </div>
             <div>
-              <h2 className="font-display text-sm font-extrabold text-white">
+              <h2 className="font-display text-sm font-extrabold text-strong">
                 AI Caption Studio
               </h2>
-              <p className="text-[11px] text-slate-400">
+              <p className="text-xs text-muted">
                 Didukung ClassAI Router • Aman via droply-server
               </p>
             </div>
@@ -188,7 +188,7 @@ export function AiCaptionStudio({
           <button
             type="button"
             onClick={onClose}
-            className="w-8 h-8 rounded-lg bg-white/[0.05] hover:bg-white/[0.1] flex items-center justify-center text-slate-300 cursor-pointer"
+            className="w-8 h-8 rounded-lg bg-tint/[0.05] hover:bg-tint/[0.1] flex items-center justify-center text-soft cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -197,13 +197,13 @@ export function AiCaptionStudio({
         {/* Body */}
         <div className="flex-1 overflow-y-auto p-5 space-y-4">
           {aiEnabled === false && (
-            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3.5 text-xs text-amber-200 flex items-start gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-300" />
+            <div className="rounded-xl bg-amber-500/10 border border-amber-500/30 p-3.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-2.5">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-amber-800 dark:text-amber-300" />
               <div className="space-y-1">
-                <div className="font-semibold text-amber-100">
+                <div className="font-semibold text-amber-800 dark:text-amber-100">
                   ClassAI belum aktif di server
                 </div>
-                <p className="leading-relaxed text-amber-200/90">
+                <p className="leading-relaxed text-amber-800 dark:text-amber-200">
                   {statusError ??
                     'Tambahkan CLASSAI_API_KEY pada apps/droply-server/.env lalu restart droply-server. API key tidak pernah disimpan di aplikasi web/HP/desktop.'}
                 </p>
@@ -212,7 +212,7 @@ export function AiCaptionStudio({
           )}
 
           {/* Switch Mode */}
-          <div className="flex gap-1.5 p-1 rounded-xl bg-[#111419] border border-white/[0.08]">
+          <div className="flex gap-1.5 p-1 rounded-xl bg-field border border-tint/[0.08]">
             <button
               type="button"
               onClick={() => {
@@ -222,7 +222,7 @@ export function AiCaptionStudio({
               className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 mode === 'generate'
                   ? 'bg-[#4969EA] text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-muted hover:text-body'
               }`}
             >
               <Sparkles className="w-3.5 h-3.5" />
@@ -237,7 +237,7 @@ export function AiCaptionStudio({
               className={`flex-1 py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition cursor-pointer ${
                 mode === 'rewrite'
                   ? 'bg-[#4969EA] text-white'
-                  : 'text-slate-400 hover:text-slate-200'
+                  : 'text-muted hover:text-body'
               }`}
             >
               <Wand2 className="w-3.5 h-3.5" />
@@ -248,7 +248,7 @@ export function AiCaptionStudio({
           {mode === 'generate' ? (
             <div className="space-y-3">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-soft mb-1.5">
                   Topik / isi video singkat
                 </label>
                 <textarea
@@ -256,35 +256,35 @@ export function AiCaptionStudio({
                   value={topic}
                   onChange={(e) => setTopic(e.target.value)}
                   placeholder="Contoh: Tutorial bikin kopi susu gula aren enak cuma pakai 3 bahan di kosan..."
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none p-3 text-sm text-slate-100 placeholder:text-slate-500"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none p-3 text-sm text-body placeholder:text-faint"
                 />
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-400">Niche (opsional)</span>
+                  <span className="text-xs font-semibold text-muted">Niche (opsional)</span>
                   <input
                     type="text"
                     value={niche}
                     onChange={(e) => setNiche(e.target.value)}
                     placeholder="Kuliner / Tech / UMKM / Edukasi"
-                    className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                    className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                   />
                 </label>
                 <label className="block space-y-1">
-                  <span className="text-[11px] font-semibold text-slate-400">CTA (opsional)</span>
+                  <span className="text-xs font-semibold text-muted">CTA (opsional)</span>
                   <input
                     type="text"
                     value={cta}
                     onChange={(e) => setCta(e.target.value)}
                     placeholder="Cek link di bio / komen mau resep"
-                    className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                    className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                   />
                 </label>
               </div>
             </div>
           ) : (
             <div>
-              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+              <label className="block text-xs font-semibold text-soft mb-1.5">
                 Caption yang ingin dipoles
               </label>
               <textarea
@@ -292,7 +292,7 @@ export function AiCaptionStudio({
                 value={rewriteText}
                 onChange={(e) => setRewriteText(e.target.value)}
                 placeholder="Tempel draf caption kamu di sini..."
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none p-3 text-sm text-slate-100 placeholder:text-slate-500"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none p-3 text-sm text-body placeholder:text-faint"
               />
             </div>
           )}
@@ -300,7 +300,7 @@ export function AiCaptionStudio({
           {/* Tone & Model */}
           <div className="space-y-3">
             <div>
-              <span className="block text-[11px] font-semibold text-slate-400 mb-1.5">
+              <span className="block text-xs font-semibold text-muted mb-1.5">
                 Gaya Bahasa (Tone)
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -311,8 +311,8 @@ export function AiCaptionStudio({
                     onClick={() => setTone(t.id)}
                     className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition cursor-pointer ${
                       tone === t.id
-                        ? 'bg-[#4969EA]/25 border-[#4969EA] text-white'
-                        : 'bg-white/[0.03] border-white/10 text-slate-400 hover:text-slate-200'
+                        ? 'bg-[#4969EA]/25 border-[#4969EA] text-strong'
+                        : 'bg-tint/[0.03] border-tint/10 text-muted hover:text-body'
                     }`}
                     title={t.desc}
                   >
@@ -324,11 +324,11 @@ export function AiCaptionStudio({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <label className="sm:col-span-2 block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-400">Model ClassAI</span>
+                <span className="text-xs font-semibold text-muted">Model ClassAI</span>
                 <select
                   value={selectedModel}
                   onChange={(e) => handleModelChange(e.target.value)}
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                 >
                   {(models.length > 0
                     ? models
@@ -345,11 +345,11 @@ export function AiCaptionStudio({
                 </select>
               </label>
               <label className="block space-y-1">
-                <span className="text-[11px] font-semibold text-slate-400">Bahasa</span>
+                <span className="text-xs font-semibold text-muted">Bahasa</span>
                 <select
                   value={language}
                   onChange={(e) => setLanguage(e.target.value as AiLanguage)}
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                 >
                   <option value="id">Indonesia</option>
                   <option value="en">English</option>
@@ -359,30 +359,30 @@ export function AiCaptionStudio({
           </div>
 
           {error && (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-200 flex items-start gap-2">
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-400" />
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2">
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-700 dark:text-rose-400" />
               <span>{error}</span>
             </div>
           )}
 
           {/* Hasil Generate */}
           {mode === 'generate' && result && (
-            <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+            <div className="space-y-3 pt-2 border-t border-tint/[0.08]">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-emerald-300 flex items-center gap-1.5">
+                <span className="font-bold text-emerald-800 dark:text-emerald-300 flex items-center gap-1.5">
                   <Check className="w-3.5 h-3.5" />
                   Hasil Siap Pakai ({result.model})
                 </span>
                 {result.usage?.totalTokens && (
-                  <span className="text-[10px] text-slate-500">
+                  <span className="text-[11px] text-faint">
                     {result.usage.totalTokens} tokens
                   </span>
                 )}
               </div>
 
-              <div className="rounded-xl bg-[#111419] border border-white/[0.08] p-3.5 space-y-2">
-                <div className="text-[11px] font-semibold text-blue-300">Master Caption</div>
-                <p className="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
+              <div className="rounded-xl bg-field border border-tint/[0.08] p-3.5 space-y-2">
+                <div className="text-xs font-semibold text-blue-700 dark:text-blue-300">Master Caption</div>
+                <p className="text-xs text-body whitespace-pre-wrap leading-relaxed">
                   {result.masterCaption}
                 </p>
                 {result.hashtags.length > 0 && (
@@ -390,7 +390,7 @@ export function AiCaptionStudio({
                     {result.hashtags.map((tag) => (
                       <span
                         key={tag}
-                        className="text-[10px] px-2 py-0.5 rounded-full bg-[#4969EA]/15 text-blue-200 border border-[#4969EA]/30"
+                        className="text-[11px] px-2 py-0.5 rounded-full bg-[#4969EA]/15 text-blue-700 dark:text-blue-200 border border-[#4969EA]/30"
                       >
                         {tag}
                       </span>
@@ -401,7 +401,7 @@ export function AiCaptionStudio({
 
               {result.hooks.length > 0 && (
                 <div className="space-y-1.5">
-                  <div className="text-[11px] font-semibold text-slate-400">
+                  <div className="text-xs font-semibold text-muted">
                     Ide Hook 3 Detik Pertama (klik untuk pakai di awal)
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -410,10 +410,10 @@ export function AiCaptionStudio({
                         key={hook}
                         type="button"
                         onClick={() => setAppliedHook(appliedHook === hook ? null : hook)}
-                        className={`text-left text-[11px] px-2.5 py-1.5 rounded-lg border transition cursor-pointer ${
+                        className={`text-left text-xs px-2.5 py-1.5 rounded-lg border transition cursor-pointer ${
                           appliedHook === hook
-                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200'
-                            : 'bg-white/[0.03] border-white/10 text-slate-300 hover:border-blue-400/50'
+                            ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-800 dark:text-emerald-200'
+                            : 'bg-tint/[0.03] border-tint/10 text-soft hover:border-blue-400/50'
                         }`}
                       >
                         “{hook}”
@@ -431,18 +431,18 @@ export function AiCaptionStudio({
                     return (
                       <div
                         key={p}
-                        className="rounded-xl bg-white/[0.03] border border-white/[0.07] p-3 text-xs space-y-1"
+                        className="rounded-xl bg-tint/[0.03] border border-tint/[0.07] p-3 text-xs space-y-1"
                       >
-                        <div className="flex items-center gap-1.5 font-semibold text-slate-200">
-                          <PlatformIcon platform={p} className="w-3.5 h-3.5 text-blue-300" />
+                        <div className="flex items-center gap-1.5 font-semibold text-body">
+                          <PlatformIcon platform={p} className="w-3.5 h-3.5 text-blue-700 dark:text-blue-300" />
                           {PLATFORM_SPECS[p].label}
                         </div>
                         {entry.title && (
-                          <div className="text-[11px] text-amber-200 font-medium">
+                          <div className="text-xs text-amber-800 dark:text-amber-200 font-medium">
                             Judul: {entry.title}
                           </div>
                         )}
-                        <p className="text-slate-300 leading-relaxed whitespace-pre-wrap">
+                        <p className="text-soft leading-relaxed whitespace-pre-wrap">
                           {entry.caption}
                         </p>
                       </div>
@@ -463,7 +463,7 @@ export function AiCaptionStudio({
                     onApplyMaster(text.trim());
                     onClose();
                   }}
-                  className="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold bg-white/[0.07] hover:bg-white/[0.12] text-white border border-white/10 cursor-pointer"
+                  className="flex-1 py-2.5 px-4 rounded-xl text-xs font-semibold bg-tint/[0.07] hover:bg-tint/[0.12] text-strong border border-tint/10 cursor-pointer"
                 >
                   Pakai sebagai Master Caption
                 </button>
@@ -483,14 +483,14 @@ export function AiCaptionStudio({
 
           {/* Hasil Rewrite */}
           {mode === 'rewrite' && rewritten && (
-            <div className="space-y-3 pt-2 border-t border-white/[0.08]">
-              <div className="rounded-xl bg-[#111419] border border-white/[0.08] p-3.5 space-y-2">
-                <div className="text-[11px] font-semibold text-emerald-300">Caption Hasil Rewrite</div>
-                <p className="text-xs text-slate-200 whitespace-pre-wrap leading-relaxed">
+            <div className="space-y-3 pt-2 border-t border-tint/[0.08]">
+              <div className="rounded-xl bg-field border border-tint/[0.08] p-3.5 space-y-2">
+                <div className="text-xs font-semibold text-emerald-800 dark:text-emerald-300">Caption Hasil Rewrite</div>
+                <p className="text-xs text-body whitespace-pre-wrap leading-relaxed">
                   {rewritten.text}
                 </p>
                 {rewritten.hashtags.length > 0 && (
-                  <p className="text-[11px] text-blue-300">{rewritten.hashtags.join(' ')}</p>
+                  <p className="text-xs text-blue-700 dark:text-blue-300">{rewritten.hashtags.join(' ')}</p>
                 )}
               </div>
               <button
@@ -511,11 +511,11 @@ export function AiCaptionStudio({
         </div>
 
         {/* Footer Action */}
-        <div className="safe-pb px-5 py-3.5 border-t border-white/[0.08] bg-[#141731] flex items-center justify-end gap-2">
+        <div className="safe-pb px-5 py-3.5 border-t border-tint/[0.08] bg-raised flex items-center justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
-            className="px-4 py-2 rounded-xl text-xs font-medium text-slate-300 hover:bg-white/[0.06] cursor-pointer"
+            className="px-4 py-2 rounded-xl text-xs font-medium text-soft hover:bg-tint/[0.06] cursor-pointer"
           >
             Tutup
           </button>

@@ -138,15 +138,15 @@ export function MentionVaultView({
     <div className="space-y-6">
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
+          <h1 className="font-display text-2xl font-extrabold text-strong tracking-tight">
             Contacts & Mention Vault
           </h1>
-          <p className="text-sm text-slate-400 mt-1">
-            Satu alias <code className="text-blue-300">{'{{@alias}}'}</code> otomatis berubah menjadi username IG, TikTok, dan YouTube yang tepat.
+          <p className="text-sm text-muted mt-1">
+            Satu alias <code className="text-blue-700 dark:text-blue-300">{'{{@alias}}'}</code> otomatis berubah menjadi username IG, TikTok, dan YouTube yang tepat.
           </p>
         </div>
 
-        <div className="flex gap-1.5 p-1 rounded-xl bg-[#1C2129] border border-white/[0.08]">
+        <div className="flex gap-1.5 p-1 rounded-xl bg-raised border border-tint/[0.08]">
           {[
             { id: 'mentions' as const, label: `Smart @Mention (${mentionContacts.length})`, icon: AtSign },
             { id: 'pools' as const, label: `Hashtag Pools (${hashtagPools.length})`, icon: Hash },
@@ -161,7 +161,7 @@ export function MentionVaultView({
                 className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition cursor-pointer ${
                   tab === item.id
                     ? 'bg-[#4969EA] text-white'
-                    : 'text-slate-400 hover:text-slate-100'
+                    : 'text-muted hover:text-body'
                 }`}
               >
                 <Icon className="w-3.5 h-3.5" />
@@ -176,64 +176,64 @@ export function MentionVaultView({
       {tab === 'mentions' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <form onSubmit={handleSubmitContact} className="xl:col-span-5 droply-card p-5 space-y-3.5">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <Plus className="w-4 h-4 text-blue-400" />
+            <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+              <Plus className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Tambah Alias @Mention
             </h2>
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-300">Alias (unik)</span>
+                <span className="text-xs font-semibold text-soft">Alias (unik)</span>
                 <input
                   type="text"
                   value={alias}
                   onChange={(e) => setAlias(e.target.value)}
                   placeholder="klien_kopi"
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs font-mono text-blue-200"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs font-mono text-blue-700 dark:text-blue-200"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-300">Kategori</span>
+                <span className="text-xs font-semibold text-soft">Kategori</span>
                 <input
                   type="text"
                   value={category}
                   onChange={(e) => setCategory(e.target.value)}
                   placeholder="Brand / Kolaborator"
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                 />
               </label>
             </div>
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300">Nama Tampilan (Fallback)</span>
+              <span className="text-xs font-semibold text-soft">Nama Tampilan (Fallback)</span>
               <input
                 type="text"
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="Kopi Nusantara"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
               />
             </label>
             <div className="space-y-2 pt-1">
-              <div className="text-[11px] font-semibold text-slate-400">Username per Platform (tanpa @)</div>
+              <div className="text-xs font-semibold text-muted">Username per Platform (tanpa @)</div>
               <input
                 type="text"
                 value={igHandle}
                 onChange={(e) => setIgHandle(e.target.value)}
                 placeholder="Instagram: klienkopi.id"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-pink-500/60 outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-pink-500/60 outline-none px-3 py-2 text-xs text-body"
               />
               <input
                 type="text"
                 value={ttHandle}
                 onChange={(e) => setTtHandle(e.target.value)}
                 placeholder="TikTok: klien_kopi"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-cyan-400/60 outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-cyan-400/60 outline-none px-3 py-2 text-xs text-body"
               />
               <input
                 type="text"
                 value={ytHandle}
                 onChange={(e) => setYtHandle(e.target.value)}
                 placeholder="YouTube: KlienKopiOfficial"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-red-500/60 outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-red-500/60 outline-none px-3 py-2 text-xs text-body"
               />
             </div>
             <input
@@ -241,7 +241,7 @@ export function MentionVaultView({
               value={notes}
               onChange={(e) => setNotes(e.target.value)}
               placeholder="Catatan (opsional)"
-              className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
             />
             <button
               type="submit"
@@ -260,25 +260,25 @@ export function MentionVaultView({
                   <div className="flex items-start justify-between gap-3">
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-bold text-white">{c.displayName}</span>
-                        <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300 border border-white/10">
+                        <span className="text-sm font-bold text-strong">{c.displayName}</span>
+                        <span className="text-[11px] px-2 py-0.5 rounded-full bg-tint/[0.06] text-soft border border-tint/10">
                           {c.category}
                         </span>
                       </div>
                       <button
                         type="button"
                         onClick={() => void copySnippet(c.id, token)}
-                        className="mt-1 inline-flex items-center gap-1 text-xs font-mono text-blue-300 hover:text-blue-200 cursor-pointer"
+                        className="mt-1 inline-flex items-center gap-1 text-xs font-mono text-blue-700 dark:text-blue-300 hover:text-blue-700 dark:hover:text-blue-200 cursor-pointer"
                       >
                         {token}
                         <Copy className="w-3 h-3" />
-                        {copiedId === c.id && <span className="text-[10px] text-emerald-300">Tersalin</span>}
+                        {copiedId === c.id && <span className="text-[11px] text-emerald-800 dark:text-emerald-300">Tersalin</span>}
                       </button>
                     </div>
                     <button
                       type="button"
                       onClick={() => onDeleteContact(c.id)}
-                      className="p-2 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                      className="p-2 rounded-lg text-faint hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
@@ -292,14 +292,14 @@ export function MentionVaultView({
                           key={p}
                           className={`rounded-xl border px-3 py-2 flex items-center gap-2 text-xs ${
                             found
-                              ? 'bg-[#111419] border-white/[0.08] text-slate-100'
-                              : 'bg-amber-500/[0.06] border-amber-500/20 text-amber-200/80'
+                              ? 'bg-field border-tint/[0.08] text-body'
+                              : 'bg-amber-500/[0.06] border-amber-500/20 text-amber-800 dark:text-amber-200'
                           }`}
                         >
                           <span className={`p-1 rounded-md border ${platformBadgeClasses(p)}`}>
                             <PlatformIcon platform={p} className="w-3 h-3" />
                           </span>
-                          <span className="truncate font-mono text-[11px]">
+                          <span className="truncate font-mono text-xs">
                             {found ? `@${found.handleWithoutAt}` : 'Belum diisi'}
                           </span>
                         </div>
@@ -317,50 +317,50 @@ export function MentionVaultView({
       {tab === 'pools' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <form onSubmit={handleSubmitPool} className="xl:col-span-5 droply-card p-5 space-y-3.5">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <Plus className="w-4 h-4 text-blue-400" />
+            <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+              <Plus className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Buat Hashtag Rotation Pool
             </h2>
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300">Nama Pool</span>
+              <span className="text-xs font-semibold text-soft">Nama Pool</span>
               <input
                 type="text"
                 value={poolName}
                 onChange={(e) => setPoolName(e.target.value)}
                 placeholder="Contoh: Niche Kuliner Jakarta"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
               />
             </label>
             <div className="grid grid-cols-2 gap-3">
               <label className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-300">Niche</span>
+                <span className="text-xs font-semibold text-soft">Niche</span>
                 <input
                   type="text"
                   value={poolNiche}
                   onChange={(e) => setPoolNiche(e.target.value)}
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                 />
               </label>
               <label className="block space-y-1">
-                <span className="text-xs font-semibold text-slate-300">Ambil Acak (N)</span>
+                <span className="text-xs font-semibold text-soft">Ambil Acak (N)</span>
                 <input
                   type="number"
                   min={1}
                   max={30}
                   value={poolPickCount}
                   onChange={(e) => setPoolPickCount(Number(e.target.value) || 1)}
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
                 />
               </label>
             </div>
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300">Daftar Hashtag (pisahkan spasi / koma)</span>
+              <span className="text-xs font-semibold text-soft">Daftar Hashtag (pisahkan spasi / koma)</span>
               <textarea
                 rows={4}
                 value={poolTagsInput}
                 onChange={(e) => setPoolTagsInput(e.target.value)}
                 placeholder="#kulinerjakarta #jktfoodies #makanenak #fyp #viral"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none p-3 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none p-3 text-xs text-body"
               />
             </label>
             <button
@@ -378,17 +378,17 @@ export function MentionVaultView({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-white">{pool.name}</h3>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300 border border-emerald-500/25">
+                      <h3 className="text-sm font-bold text-strong">{pool.name}</h3>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border border-emerald-500/25">
                         Rotasi {pool.pickCount} dari {pool.tags.length} tag
                       </span>
                     </div>
-                    <p className="text-[11px] text-slate-400 mt-0.5">Niche: {pool.niche}</p>
+                    <p className="text-xs text-muted mt-0.5">Niche: {pool.niche}</p>
                   </div>
                   <button
                     type="button"
                     onClick={() => onDeletePool(pool.id)}
-                    className="p-2 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                    className="p-2 rounded-lg text-faint hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
@@ -397,7 +397,7 @@ export function MentionVaultView({
                   {pool.tags.map((tag) => (
                     <span
                       key={tag}
-                      className="text-[11px] px-2.5 py-0.5 rounded-full bg-[#4969EA]/15 text-blue-200 border border-[#4969EA]/25"
+                      className="text-xs px-2.5 py-0.5 rounded-full bg-[#4969EA]/15 text-blue-700 dark:text-blue-200 border border-[#4969EA]/25"
                     >
                       {tag}
                     </span>
@@ -413,8 +413,8 @@ export function MentionVaultView({
       {tab === 'templates' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-6 items-start">
           <form onSubmit={handleSubmitTemplate} className="xl:col-span-5 droply-card p-5 space-y-3.5">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <Plus className="w-4 h-4 text-blue-400" />
+            <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+              <Plus className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Buat Copy Template Pro
             </h2>
             <input
@@ -422,7 +422,7 @@ export function MentionVaultView({
               value={tplName}
               onChange={(e) => setTplName(e.target.value)}
               placeholder="Nama Template (mis: Launch Produk Spintax)"
-              className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
             />
             <div className="grid grid-cols-2 gap-3">
               <input
@@ -430,12 +430,12 @@ export function MentionVaultView({
                 value={tplCategory}
                 onChange={(e) => setTplCategory(e.target.value)}
                 placeholder="Kategori"
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
               />
               <select
                 value={tplScope}
                 onChange={(e) => setTplScope(e.target.value as 'all' | Platform)}
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
               >
                 <option value="all">Semua Platform</option>
                 <option value="instagram">Instagram</option>
@@ -448,14 +448,14 @@ export function MentionVaultView({
               value={tplBody}
               onChange={(e) => setTplBody(e.target.value)}
               placeholder="{Halo|Hai} {{@klien_kopi}}! Cek {{judul}} hari {{hari}}..."
-              className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none p-3 text-xs text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none p-3 text-xs text-body"
             />
             <input
               type="text"
               value={tplComment}
               onChange={(e) => setTplComment(e.target.value)}
               placeholder="Default First Comment (opsional)"
-              className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
             />
             <button
               type="submit"
@@ -472,17 +472,17 @@ export function MentionVaultView({
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-white">{tpl.name}</h3>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300 border border-white/10 uppercase">
+                      <h3 className="text-sm font-bold text-strong">{tpl.name}</h3>
+                      <span className="text-[11px] px-2 py-0.5 rounded-full bg-tint/[0.06] text-soft border border-tint/10 uppercase">
                         {tpl.platformScope}
                       </span>
                     </div>
-                    <p className="text-xs text-slate-300 whitespace-pre-wrap mt-1.5 leading-relaxed">
+                    <p className="text-xs text-soft whitespace-pre-wrap mt-1.5 leading-relaxed">
                       {tpl.bodyTemplate}
                     </p>
                     {tpl.defaultFirstComment && (
-                      <div className="mt-2 rounded-lg bg-[#111419] border border-white/[0.07] px-3 py-2 text-[11px] text-slate-400">
-                        <span className="text-blue-300 font-semibold">First Comment:</span>{' '}
+                      <div className="mt-2 rounded-lg bg-field border border-tint/[0.07] px-3 py-2 text-xs text-muted">
+                        <span className="text-blue-700 dark:text-blue-300 font-semibold">First Comment:</span>{' '}
                         {tpl.defaultFirstComment}
                       </div>
                     )}
@@ -490,16 +490,16 @@ export function MentionVaultView({
                   <button
                     type="button"
                     onClick={() => onDeleteCopyTemplate(tpl.id)}
-                    className="p-2 rounded-lg text-slate-500 hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
+                    className="p-2 rounded-lg text-faint hover:text-rose-700 dark:hover:text-rose-300 hover:bg-rose-500/10 transition cursor-pointer"
                   >
                     <Trash2 className="w-4 h-4" />
                   </button>
                 </div>
-                <div className="flex items-center gap-2 pt-2 border-t border-white/[0.06]">
+                <div className="flex items-center gap-2 pt-2 border-t border-tint/[0.06]">
                   <button
                     type="button"
                     onClick={() => onUseCopyTemplate(tpl)}
-                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#4969EA]/20 text-blue-200 border border-[#4969EA]/40 hover:bg-[#4969EA]/30 transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg bg-[#4969EA]/20 text-blue-700 dark:text-blue-200 border border-[#4969EA]/40 hover:bg-[#4969EA]/30 transition cursor-pointer"
                   >
                     <Send className="w-3.5 h-3.5" />
                     Pakai di Composer Pro
@@ -507,7 +507,7 @@ export function MentionVaultView({
                   <button
                     type="button"
                     onClick={() => void copySnippet(tpl.id, tpl.bodyTemplate)}
-                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-white/[0.04] hover:bg-white/[0.08] text-slate-300 border border-white/[0.08] transition cursor-pointer"
+                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-lg bg-tint/[0.04] hover:bg-tint/[0.08] text-soft border border-tint/[0.08] transition cursor-pointer"
                   >
                     <Copy className="w-3.5 h-3.5" />
                     {copiedId === tpl.id ? 'Tersalin!' : 'Salin'}

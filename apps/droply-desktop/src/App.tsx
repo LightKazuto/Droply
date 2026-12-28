@@ -145,6 +145,32 @@ export function App() {
     }
   };
 
+  // Jadwal simulasi hanya berjalan selama aplikasi terbuka. Yang terlewat dijalankan saat dibuka lagi.
+  const scheduleRef = useRef({ targets: db.postTargets, run: executeOrchestratorTarget });
+  scheduleRef.current = { targets: db.postTargets, run: executeOrchestratorTarget };
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      const { targets, run } = scheduleRef.current;
+      for (const target of targets) {
+        if (target.status === 'scheduled' && (target.scheduledAt ?? 0) <= Date.now()) void run(target);
+      }
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const handleRunScheduledNow = (targetId: string) => {
+    const existing = db.postTargets.find((t) => t.id === targetId);
+    if (existing?.status === 'scheduled') void executeOrchestratorTarget(existing);
+  };
+
+  const handleCancelSchedule = (targetId: string) => {
+    setDb((prev) => ({
+      ...prev,
+      postTargets: prev.postTargets.map((t) => t.id === targetId && t.status === 'scheduled'
+        ? { ...t, status: 'draft', scheduledAt: undefined, updatedAt: Date.now() } : t)
+    }));
+  };
+
   const handleSaveDraft = (payload: ComposerProSubmitPayload) => {
     const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'draft');
     setDb((prev) => ({
@@ -156,13 +182,17 @@ export function App() {
   };
 
   const handleSubmitBatch = (payload: ComposerProSubmitPayload) => {
-    const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'queued');
+    const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'queued', payload.schedule);
     setDb((prev) => ({
       ...prev,
       posts: [...posts, ...prev.posts],
       postTargets: [...targets, ...prev.postTargets]
     }));
     setActiveTab('queue');
+    if (payload.schedule) {
+      showToast(`${targets.length} postingan dijadwalkan (simulasi).`);
+      return;
+    }
     showToast(`Simulasi dimulai untuk ${targets.length} target.`);
 
     targets.forEach((target) => {
@@ -338,7 +368,7 @@ export function App() {
   );
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[#111419] text-slate-100">
+    <div className="min-h-screen flex flex-col md:flex-row bg-field text-body">
       <Sidebar
         activeTab={activeTab}
         onChangeTab={setActiveTab}
@@ -389,6 +419,8 @@ export function App() {
               onRetryTarget={handleRetryTarget}
               onPauseTarget={handlePauseTarget}
               onResumeTarget={handleResumeTarget}
+              onRunScheduledNow={handleRunScheduledNow}
+              onCancelSchedule={handleCancelSchedule}
               onRetryAllFailed={handleRetryAllFailed}
               onDeletePost={handleDeletePost}
               onGoToComposer={() => setActiveTab('composer')}
@@ -435,7 +467,7 @@ export function App() {
       </main>
 
       {toast && (
-        <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 rounded-xl bg-[#242C38] border border-[#4969EA]/50 px-4 py-3 text-xs font-semibold text-white">
+        <div className="fixed bottom-20 md:bottom-6 right-4 md:right-6 z-50 rounded-xl bg-popover border border-[#4969EA]/50 px-4 py-3 text-xs font-semibold text-strong">
           {toast}
         </div>
       )}

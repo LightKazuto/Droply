@@ -84,7 +84,7 @@ export function validateVideoForPlatform(
         durationSec >= spec.minDurationSec && durationSec <= spec.maxDurationSec
           ? 'pass'
           : 'fail',
-      detail: `${formatDuration(meta.durationMs)} (maks ${Math.floor(spec.maxDurationSec / 60)}m)`
+      detail: `${formatDuration(meta.durationMs)} (min ${spec.minDurationSec} dtk, maks ${Math.floor(spec.maxDurationSec / 60)}m)`
     },
     {
       key: 'size',

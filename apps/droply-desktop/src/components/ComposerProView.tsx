@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   AtSign,
+  Check,
   CheckCircle2,
   Film,
   FlaskConical,
@@ -61,6 +62,7 @@ export interface ComposerProSubmitPayload {
   copyStrategy: CopyStrategy;
   globalCaption: string;
   dryRunScenario: DryRunScenario;
+  schedule?: { at: number; gapMs: number };
 }
 
 interface ComposerProViewProps {
@@ -96,6 +98,17 @@ const DYNAMIC_VARIABLES = [
   { key: 'urutan_batch', label: 'Nomor urut batch' }
 ] as const;
 
+const STEPS = ['Video', 'Akun', 'Caption', 'Cek & jalankan'] as const;
+
+const STRATEGIES = [
+  { id: 'shared', label: 'Sama persis', hint: 'Semua akun memakai caption yang sama.' },
+  { id: 'template_spin', label: 'Variasi otomatis', hint: 'Kata dalam {a|b|c} diacak supaya tiap akun sedikit berbeda.' },
+  { id: 'per_platform', label: 'Per platform', hint: 'Instagram, TikTok, dan YouTube bisa punya caption sendiri.' },
+  { id: 'per_account', label: 'Per akun', hint: 'Setiap akun bisa punya caption sendiri.' }
+] as const;
+
+const VARIABLE_FIELD_CLASS = 'mt-1 w-full rounded-lg bg-field border border-tint/10 px-2.5 py-2 text-xs text-body outline-none focus:border-[#4969EA]';
+
 const SPINTAX_SNIPPETS = [
   '{Halo|Hai|Yo} {guys|teman-teman|semuanya}!',
   '{Cek|Intip|Simak} tips {cepat|praktis|simpel} ini',
@@ -126,6 +139,13 @@ export function ComposerProView({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const captionRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const [step, setStep] = useState(1);
+  const [scheduleLater, setScheduleLater] = useState(false);
+  const [scheduleAt, setScheduleAt] = useState('');
+  const [gapMinutes, setGapMinutes] = useState(0);
+  // Langkah yang sudah dilewati lewat tombol "Lanjut".
+  const [passedSteps, setPassedSteps] = useState<number[]>([]);
+
   // Batch media state
   const [isDragging, setIsDragging] = useState(false);
   const [isProbing, setIsProbing] = useState(false);
@@ -146,11 +166,11 @@ export function ComposerProView({
   );
   const [globalCaption, setGlobalCaption] = useState(
     initialTemplate?.bodyTemplate ??
-      '{Halo|Hai|Yo} {guys|teman-teman}! {Cek|Intip} {{judul}} bareng {{@klien_kopi}}! Jangan lupa {{cta}} ✨'
+      ''
   );
   const [globalFirstComment, setGlobalFirstComment] = useState(
     initialTemplate?.defaultFirstComment ??
-      '{Mau|Tertarik sama} info lengkapnya? Cek bio {{akun_pengirim}} ya!'
+      ''
   );
   const [platformLayers, setPlatformLayers] = useState<Record<Platform, CopyTierLayer>>({
     instagram: { mode: 'inherit' },
@@ -423,7 +443,16 @@ export function ComposerProView({
   };
 
   const submit = (action: (payload: ComposerProSubmitPayload) => void) => {
-    if (matrix) action({ matrix, copyStrategy, globalCaption, dryRunScenario });
+    if (!matrix) return;
+    // Dicek ulang saat diklik karena jam yang dipilih bisa sudah lewat.
+    if (scheduleLater && action === onSubmitBatch && !(scheduleTime > Date.now())) {
+      setScheduleAt('');
+      return;
+    }
+    action({
+      matrix, copyStrategy, globalCaption, dryRunScenario,
+      ...(scheduleLater && scheduleValid && { schedule: { at: scheduleTime, gapMs: gapMinutes * 60_000 } })
+    });
   };
 
   const matchingMentions = mentionContacts.filter(
@@ -437,7 +466,10 @@ export function ComposerProView({
   );
 
   const hasBlockers = !matrix || matrix.hasBlockers;
-  const canLaunch = selectedAccounts.length > 0 && !hasBlockers && !isProbing;
+  const scheduleTime = Date.parse(scheduleAt);
+  const scheduleValid = scheduleTime > Date.now();
+  const canLaunch = selectedAccounts.length > 0 && !hasBlockers && !isProbing && (!scheduleLater || scheduleValid);
+  const formatTime = (time: number) => new Date(time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
   const maxSim = matrix?.maxSimilarity ?? 0;
   const activeSlot = getMediaSlots(activeMedia ? [activeMedia] : [], varJudul)[0];
   const selectedPlatformsSet = new Set(selectedAccounts.map((a) => a.platform));
@@ -451,54 +483,66 @@ export function ComposerProView({
     <div className="space-y-5">
       <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="font-display text-2xl font-extrabold text-white tracking-tight flex items-center gap-2.5">
-            Composer Pro
-            <span className="text-[11px] font-bold px-2 py-0.5 rounded-full bg-[#4969EA]/25 text-blue-200 border border-[#4969EA]/40">
-              Posting massal
-            </span>
-          </h1>
-          <p className="text-xs sm:text-sm text-slate-400 mt-1">
-            {mediaItems.length} video · {selectedAccounts.length} akun · {matrix?.targets.length ?? 0} target
+          <h1 className="font-display text-2xl font-extrabold text-strong tracking-tight">Buat postingan</h1>
+          <p className="text-sm text-muted mt-1">
+            {mediaItems.length} video · {selectedAccounts.length} akun · {matrix?.targets.length ?? 0} postingan akan dibuat
           </p>
         </div>
-
-        <div className="flex items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            onClick={shuffleAllSeeds}
-             disabled={copyStrategy === 'shared'}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border border-white/10 transition cursor-pointer"
-          >
-            <Shuffle className="w-3.5 h-3.5 text-blue-300" />
-            Acak variasi
-          </button>
-          <span
-            className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border ${
-              defaultDryRunMode
-                ? 'bg-amber-500/15 text-amber-200 border-amber-500/30'
-                : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-            }`}
-          >
-            <FlaskConical className="w-3.5 h-3.5" />
-            {defaultDryRunMode ? 'Dry-Run Aktif' : 'Publikasi Live Belum Tersedia'}
-          </span>
-        </div>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30">
+          <FlaskConical className="w-3.5 h-3.5" />
+          {defaultDryRunMode ? 'Mode simulasi: tidak ada yang terbit' : 'Publikasi live belum tersedia'}
+        </span>
       </header>
 
-      {/* 3-PANE WORKSPACE */}
+      <nav aria-label="Langkah membuat postingan">
+        <ol className="grid grid-cols-4 gap-2">
+          {STEPS.map((label, index) => {
+            // Ceklis hilang lagi kalau isian langkahnya dikosongkan.
+            const done = passedSteps.includes(index + 1)
+              && (index !== 1 || selectedAccounts.length > 0)
+              && (index !== 2 || globalCaption.trim() !== '');
+            return (
+            <li key={label}>
+              <button
+                type="button"
+                aria-current={step === index + 1 ? 'step' : undefined}
+                onClick={() => setStep(index + 1)}
+                className={`w-full h-full flex flex-col sm:flex-row items-center gap-1.5 sm:gap-2.5 rounded-xl border px-2 sm:px-3 py-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer ${
+                  step === index + 1
+                    ? 'bg-[#4969EA]/15 border-[#4969EA] text-strong'
+                    : 'bg-tint/[0.03] border-tint/10 text-muted hover:text-strong'
+                }`}
+              >
+                <span
+                  className={`w-6 h-6 shrink-0 rounded-full flex items-center justify-center text-xs font-bold ${
+                    done ? 'bg-emerald-600 text-white' : step === index + 1 ? 'bg-[#4969EA] text-white' : 'bg-tint/[0.08] text-soft'
+                  }`}
+                >
+                  {done ? <Check className="w-3.5 h-3.5" strokeWidth={3} aria-hidden="true" /> : index + 1}
+                </span>
+                {label}
+                {done && <span className="sr-only">(selesai)</span>}
+              </button>
+            </li>
+            );
+          })}
+        </ol>
+      </nav>
+
       <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+        <div className={`min-w-0 space-y-4 ${step >= 3 ? 'xl:col-span-7' : 'xl:col-span-8 xl:col-start-3'}`}>
         {/* ================= PANE KIRI: Batch Media Tray & Cover ================= */}
-        <section className="xl:col-span-3 min-w-0 space-y-4">
+        <section hidden={step !== 1} className="space-y-4">
           <div className="droply-card p-4 space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300 flex items-center gap-1.5">
-                <Film className="w-3.5 h-3.5 text-blue-400" />
+              <h2 className="text-xs font-bold uppercase tracking-wider text-soft flex items-center gap-1.5">
+                <Film className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
                 Video ({mediaItems.length})
               </h2>
               <button
                 type="button"
                 onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-300 hover:text-blue-200 cursor-pointer"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 dark:text-blue-300 hover:text-blue-700 dark:hover:text-blue-200 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
                 Tambah
@@ -535,14 +579,14 @@ export function ComposerProView({
                 className={`rounded-2xl border-2 border-dashed p-6 text-center transition cursor-pointer flex flex-col items-center justify-center min-h-[240px] ${
                   isDragging
                     ? 'border-[#4969EA] bg-[#4969EA]/15'
-                    : 'border-white/15 bg-white/[0.02] hover:border-[#4969EA]/60'
+                    : 'border-tint/15 bg-tint/[0.02] hover:border-[#4969EA]/60'
                 }`}
               >
-                <UploadCloud className="w-8 h-8 text-blue-300 mb-3" />
-                <p className="text-xs font-bold text-white">
+                <UploadCloud className="w-8 h-8 text-blue-700 dark:text-blue-300 mb-3" />
+                <p className="text-xs font-bold text-strong">
                   {isProbing ? 'Membaca metadata...' : 'Drop 1 atau banyak video'}
                 </p>
-                <p className="text-[11px] text-slate-400 mt-1">
+                <p className="text-xs text-muted mt-1">
                   MP4 / MOV · disarankan 9:16
                 </p>
               </div>
@@ -557,7 +601,7 @@ export function ComposerProView({
                         className={`relative shrink-0 w-14 h-20 rounded-lg overflow-hidden border cursor-pointer ${
                           item.id === activeMedia.id
                             ? 'border-[#4969EA] ring-2 ring-[#4969EA]/40'
-                            : 'border-white/10 opacity-70 hover:opacity-100'
+                            : 'border-tint/10 opacity-70 hover:opacity-100'
                         }`}
                         onClick={() => setActiveMediaId(item.id)}
                       >
@@ -569,7 +613,7 @@ export function ComposerProView({
                           />
                         ) : (
                           <div className="w-full h-full bg-black flex items-center justify-center">
-                            <Film className="w-4 h-4 text-slate-500" />
+                            <Film className="w-4 h-4 text-faint" />
                           </div>
                         )}
                         <button
@@ -578,7 +622,7 @@ export function ComposerProView({
                             e.stopPropagation();
                             removeMediaItem(item.id);
                           }}
-                          className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/70 text-white hover:text-rose-300"
+                          className="absolute top-0.5 right-0.5 p-0.5 rounded bg-black/70 text-white hover:text-rose-700 dark:hover:text-rose-300"
                           title="Hapus video"
                         >
                           <Trash2 className="w-3 h-3" />
@@ -588,21 +632,21 @@ export function ComposerProView({
                   </div>
                 )}
 
-                <div className="relative mx-auto w-full max-w-[190px] aspect-[9/16] rounded-xl overflow-hidden bg-black border border-white/10">
+                <div className="relative mx-auto w-full max-w-[190px] aspect-[9/16] rounded-xl overflow-hidden bg-black border border-tint/10">
                   <video src={activeMedia.previewUrl} controls className="w-full h-full object-contain" />
                 </div>
 
-                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-                  <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] p-2">
-                    <div className="text-slate-500">Resolusi</div>
-                    <div className="text-slate-100 font-semibold">
+                <div className="grid grid-cols-2 gap-1.5 text-[11px]">
+                  <div className="rounded-lg bg-tint/[0.03] border border-tint/[0.06] p-2">
+                    <div className="text-faint">Resolusi</div>
+                    <div className="text-body font-semibold">
                       {activeMedia.metadata.width}×{activeMedia.metadata.height} (
                       {formatAspectRatio(activeMedia.metadata.width, activeMedia.metadata.height)})
                     </div>
                   </div>
-                  <div className="rounded-lg bg-white/[0.03] border border-white/[0.06] p-2">
-                    <div className="text-slate-500">Ukuran / Durasi</div>
-                    <div className="text-slate-100 font-semibold">
+                  <div className="rounded-lg bg-tint/[0.03] border border-tint/[0.06] p-2">
+                    <div className="text-faint">Ukuran / Durasi</div>
+                    <div className="text-body font-semibold">
                       {formatBytes(activeMedia.metadata.fileSizeBytes)} •{' '}
                       {formatDuration(activeMedia.metadata.durationMs)}
                     </div>
@@ -611,9 +655,9 @@ export function ComposerProView({
 
                 {/* Pilih Frame Cover (Timestamp ms) */}
                 <label className="block space-y-1">
-                  <div className="flex justify-between text-[10px] text-slate-400">
+                  <div className="flex justify-between text-[11px] text-muted">
                     <span>Cover Frame Timestamp</span>
-                    <span className="font-mono text-blue-300">
+                    <span className="font-mono text-blue-700 dark:text-blue-300">
                       {(activeMedia.coverOffsetMs / 1000).toFixed(1)}s
                     </span>
                   </div>
@@ -636,8 +680,8 @@ export function ComposerProView({
             )}
 
             {probeError && (
-              <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 text-[11px] text-rose-200 flex items-start gap-2">
-                <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-400" />
+              <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-2.5 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-2">
+                <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-700 dark:text-rose-400" />
                 <span>{probeError}</span>
               </div>
             )}
@@ -646,30 +690,34 @@ export function ComposerProView({
           {/* Checklist Kompatibilitas Ringkas */}
           {validations && (
             <div className="droply-card p-4 space-y-2">
-              <h3 className="text-xs font-bold text-white">Kompatibilitas Platform</h3>
+              <h3 className="text-xs font-bold text-strong">Cek syarat video</h3>
               {PLATFORMS.map((p) => {
                 const res = validations[p];
-                const warns = res.checks.filter((c) => c.status === 'warn').length;
+                const issues = res.checks.filter((c) => c.status !== 'pass');
                 return (
-                  <div
-                    key={p}
-                    className="flex items-center justify-between text-[11px] rounded-lg bg-white/[0.03] border border-white/[0.06] px-2.5 py-2"
-                  >
-                    <span className="flex items-center gap-1.5 font-semibold text-slate-200">
-                      <PlatformIcon platform={p} className="w-3.5 h-3.5" />
-                      {PLATFORM_SPECS[p].shortLabel}
-                    </span>
-                    {res.compatible ? (
-                      <span className={`flex items-center gap-1 font-semibold ${warns > 0 ? 'text-amber-300' : 'text-emerald-300'}`}>
-                        {warns > 0 ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-                        {warns > 0 ? 'Catatan' : 'Siap'}
+                  <div key={p} className="text-xs rounded-lg bg-tint/[0.03] border border-tint/[0.06] px-2.5 py-2 space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <span className="flex items-center gap-1.5 font-semibold text-body">
+                        <PlatformIcon platform={p} className="w-3.5 h-3.5" />
+                        {PLATFORM_SPECS[p].shortLabel}
                       </span>
-                    ) : (
-                      <span className="flex items-center gap-1 font-semibold text-rose-300">
-                        <XCircle className="w-3 h-3" />
-                        Cek Video
-                      </span>
-                    )}
+                      {res.compatible ? (
+                        <span className={`flex items-center gap-1 font-semibold ${issues.length ? 'text-amber-800 dark:text-amber-300' : 'text-emerald-800 dark:text-emerald-300'}`}>
+                          {issues.length ? <AlertTriangle className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+                          {issues.length ? 'Bisa, ada catatan' : 'Siap'}
+                        </span>
+                      ) : (
+                        <span className="flex items-center gap-1 font-semibold text-rose-700 dark:text-rose-300">
+                          <XCircle className="w-3 h-3" />
+                          Tidak memenuhi
+                        </span>
+                      )}
+                    </div>
+                    {issues.map((check) => (
+                      <p key={check.key} className={check.status === 'fail' ? 'text-rose-700 dark:text-rose-300' : 'text-amber-800 dark:text-amber-300'}>
+                        {check.label}: {check.detail}
+                      </p>
+                    ))}
                   </div>
                 );
               })}
@@ -677,19 +725,17 @@ export function ComposerProView({
           )}
         </section>
 
-        {/* ================= PANE TENGAH: Multi-Akun, 3-Tier Copy & Metadata ================= */}
-        <section className="xl:col-span-5 min-w-0 space-y-4">
           {/* Multi-Select Accounts + Workspace Filter */}
-          <div className="droply-card p-4 space-y-3">
+          <div hidden={step !== 2} className="droply-card p-4 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                1. Target Akun ({selectedAccounts.length})
+              <h2 className="text-xs font-bold uppercase tracking-wider text-soft">
+                Pilih akun tujuan ({selectedAccounts.length} dipilih)
               </h2>
               <div className="flex items-center gap-2">
                 <select
                   value={wsFilter}
                   onChange={(e) => setWsFilter(e.target.value)}
-                  className="rounded-lg bg-[#111419] border border-white/10 px-2 py-1 text-[11px] text-slate-200 outline-none"
+                  className="rounded-lg bg-field border border-tint/10 px-2 py-1 text-xs text-body outline-none"
                 >
                   <option value="all">Semua Workspace</option>
                   {workspaces.map((ws) => (
@@ -701,12 +747,17 @@ export function ComposerProView({
                 <button
                   type="button"
                   onClick={onGoToAccounts}
-                  className="text-[11px] text-blue-300 hover:text-blue-200 cursor-pointer"
+                  className="text-xs text-blue-700 dark:text-blue-300 hover:text-blue-700 dark:hover:text-blue-200 cursor-pointer"
                 >
                   Kelola
                 </button>
               </div>
             </div>
+
+            <p className="text-xs text-muted">Klik akun untuk memilih atau membatalkan.</p>
+            {filteredAccounts.length === 0 && (
+              <p className="text-xs text-amber-800 dark:text-amber-200">Belum ada akun di sini. Klik “Kelola” untuk menambahkan.</p>
+            )}
 
             <div className="flex flex-wrap gap-2">
               {filteredAccounts.map((acc) => {
@@ -715,173 +766,48 @@ export function ComposerProView({
                   <button
                     key={acc.id}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => toggleAccount(acc.id)}
                     className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-xl border text-left transition cursor-pointer ${
                       active
-                        ? 'bg-[#4969EA]/20 border-[#4969EA] text-white'
-                        : 'bg-white/[0.02] border-white/[0.08] text-slate-400 hover:text-white'
+                        ? 'bg-[#4969EA]/20 border-[#4969EA] text-strong'
+                        : 'bg-tint/[0.02] border-tint/[0.08] text-muted hover:text-strong'
                     }`}
                   >
                     <span className={`p-1 rounded-md border ${platformBadgeClasses(acc.platform)}`}>
                       <PlatformIcon platform={acc.platform} className="w-3 h-3" />
                     </span>
-                    <span className="text-[11px] font-semibold font-mono">{acc.handle}</span>
+                    <span className="text-xs font-semibold font-mono">{acc.handle}</span>
+                    {active && <CheckCircle2 className="w-3.5 h-3.5" />}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 3-Tier Copy Engine Editor */}
-          <div className="droply-card p-4 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                2. Caption & komentar
-              </h2>
-              <div className="flex gap-1 p-0.5 rounded-lg bg-[#111419] border border-white/[0.08]">
-                {(
-                  [
-                    { id: 'shared', label: 'Sama' },
-                    { id: 'template_spin', label: 'Spin' },
-                    { id: 'per_platform', label: 'Per Platform' },
-                    { id: 'per_account', label: 'Per Akun' }
-                  ] as const
-                ).map((s) => (
-                  <button
-                    key={s.id}
-                    type="button"
-                    onClick={() => setCopyStrategy(s.id)}
-                    className={`px-2.5 py-1 rounded-md text-[10px] font-semibold transition cursor-pointer ${
-                      copyStrategy === s.id
-                        ? 'bg-[#4969EA] text-white'
-                        : 'text-slate-400 hover:text-slate-100'
-                    }`}
-                  >
-                    {s.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Dynamic Variables Bar */}
-            <div className="grid grid-cols-2 gap-2">
-              <input
-                type="text"
-                value={varJudul}
-                onChange={(e) => setVarJudul(e.target.value)}
-                placeholder="{{judul}}"
-                className="rounded-lg bg-[#111419] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-[#4969EA]"
-              />
-              <input
-                type="text"
-                value={varBrand}
-                onChange={(e) => setVarBrand(e.target.value)}
-                placeholder="{{brand}}"
-                className="rounded-lg bg-[#111419] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-[#4969EA]"
-              />
-              <input
-                type="text"
-                value={varCta}
-                onChange={(e) => setVarCta(e.target.value)}
-                placeholder="{{cta}}"
-                className="rounded-lg bg-[#111419] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-[#4969EA]"
-              />
-              <input
-                type="text"
-                value={varLinkBio}
-                onChange={(e) => setVarLinkBio(e.target.value)}
-                placeholder="{{link_bio}}"
-                className="rounded-lg bg-[#111419] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100 outline-none focus:border-[#4969EA]"
-              />
-            </div>
-
-            {/* Quick Insert Toolbar */}
-            <div className="flex flex-wrap items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setAutocompleteMode('mention');
-                  setAutocompleteQuery('');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-blue-500/15 hover:bg-blue-500/25 text-blue-200 border border-blue-500/30 cursor-pointer"
-              >
-                <AtSign className="w-3 h-3" />
-                Smart Mention
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setAutocompleteMode('var');
-                  setAutocompleteQuery('');
-                }}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border border-white/10 cursor-pointer"
-              >
-                {'{{var}}'}
-              </button>
-              <button
-                type="button"
-                onClick={() =>
-                  insertToken(
-                    SPINTAX_SNIPPETS[Math.floor(Math.random() * SPINTAX_SNIPPETS.length)] ??
-                      SPINTAX_SNIPPETS[0]
-                  )
-                }
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-200 border border-emerald-500/30 cursor-pointer"
-              >
-                <Shuffle className="w-3 h-3" />
-                + Spintax
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowAiStudio(true)}
-                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-[#4969EA]/25 hover:bg-[#4969EA]/40 text-blue-100 border border-[#4969EA]/50 cursor-pointer"
-              >
-                <Sparkles className="w-3 h-3" />
-                Asisten caption
-              </button>
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setShowTemplates((v) => !v)}
-                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-[11px] font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border border-white/10 cursor-pointer"
-                >
-                  Template
-                </button>
-                {showTemplates && (
-                  <div className="absolute left-0 mt-1.5 w-64 rounded-xl bg-[#232A35] border border-white/15 shadow-2xl p-1.5 z-30 space-y-1">
-                    {copyTemplates.map((tpl) => (
-                      <button
-                        key={tpl.id}
-                        type="button"
-                        onClick={() => applyCopyTemplate(tpl)}
-                        className="w-full text-left p-2 rounded-lg hover:bg-white/[0.06] cursor-pointer"
-                      >
-                        <div className="text-[11px] font-bold text-white">{tpl.name}</div>
-                        <div className="text-[10px] text-slate-400 truncate">{tpl.bodyTemplate}</div>
-                      </button>
-                    ))}
-                  </div>
-                )}
-              </div>
+          {/* Caption: isian utama terlihat, sisanya di opsi lanjutan */}
+          <div hidden={step !== 3} className="droply-card p-4 space-y-3">
+            <div>
+              <h2 className="text-base font-bold text-strong">Tulis caption</h2>
+              <p className="text-xs text-muted">Cukup isi satu kotak ini. Hasilnya langsung terlihat di pratinjau.</p>
             </div>
 
             {/* Global Caption Textarea + Autocomplete Popup */}
             <div className="relative space-y-2">
-              <label className="block text-[11px] font-semibold text-slate-400">
-                Level 1 — Global Master Copy (ketik <code className="text-blue-300">{'{{@'}</code> untuk @mention, <code className="text-blue-300">{'{{'}</code> untuk variabel)
-              </label>
+              <label htmlFor="droply-caption" className="sr-only">Caption</label>
               <textarea
+                id="droply-caption"
                 ref={captionRef}
-                rows={4}
+                rows={6}
                 value={globalCaption}
                 onChange={(e) => handleCaptionChange(e.target.value, e.target.selectionStart)}
-                placeholder="{Halo|Hai} {{@klien_kopi}}! Cek {{judul}}..."
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] focus:ring-2 focus:ring-[#4969EA]/25 outline-none p-3 text-xs text-slate-100 leading-relaxed resize-y"
+                placeholder="Contoh: Halo teman-teman! Cek menu kopi terbaru kami ✨"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] focus:ring-2 focus:ring-[#4969EA]/25 outline-none p-3 text-sm text-body leading-relaxed resize-y"
               />
 
               {autocompleteMode && (
-                <div className="absolute left-0 right-0 top-full mt-1 rounded-xl bg-[#232A35] border border-[#4969EA]/50 shadow-2xl p-2 z-30 max-h-56 overflow-y-auto space-y-1">
-                  <div className="flex items-center justify-between px-2 py-1 text-[10px] font-bold text-blue-300 uppercase">
+                <div className="absolute left-0 right-0 top-full mt-1 rounded-xl bg-popover border border-[#4969EA]/50 shadow-2xl p-2 z-30 max-h-56 overflow-y-auto space-y-1">
+                  <div className="flex items-center justify-between px-2 py-1 text-[11px] font-bold text-blue-700 dark:text-blue-300 uppercase">
                     <span>
                       {autocompleteMode === 'mention'
                         ? 'Pustaka mention'
@@ -890,7 +816,7 @@ export function ComposerProView({
                     <button
                       type="button"
                       onClick={() => setAutocompleteMode(null)}
-                      className="text-slate-400 hover:text-white cursor-pointer"
+                      className="text-muted hover:text-strong cursor-pointer"
                     >
                       Tutup
                     </button>
@@ -900,7 +826,7 @@ export function ComposerProView({
                       <button
                         type="button"
                         onClick={onGoToVault}
-                        className="w-full text-left px-2.5 py-2 text-[11px] text-amber-200 hover:bg-white/[0.05] rounded-lg cursor-pointer"
+                        className="w-full text-left px-2.5 py-2 text-xs text-amber-800 dark:text-amber-200 hover:bg-tint/[0.05] rounded-lg cursor-pointer"
                       >
                         Alias belum ditemukan — Tambah di Mention Vault →
                       </button>
@@ -913,18 +839,18 @@ export function ComposerProView({
                           className="w-full text-left px-2.5 py-2 rounded-lg hover:bg-[#4969EA]/20 transition cursor-pointer"
                         >
                           <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-mono font-bold text-blue-200">
+                            <span className="text-xs font-mono font-bold text-blue-700 dark:text-blue-200">
                               {'{{@'}{c.alias}{'}}'}
                             </span>
-                            <span className="text-[10px] text-slate-400">{c.displayName}</span>
+                            <span className="text-[11px] text-muted">{c.displayName}</span>
                           </div>
-                          <div className="flex flex-wrap gap-1.5 mt-1 text-[10px] text-slate-400">
+                          <div className="flex flex-wrap gap-1.5 mt-1 text-[11px] text-muted">
                             {(['instagram', 'tiktok', 'youtube'] as const).map((p) => {
                               const h = c.handles.find((x) => x.platform === p);
                               return (
                                 <span
                                   key={p}
-                                  className={h ? 'text-emerald-300/90' : 'text-amber-300/80'}
+                                  className={h ? 'text-emerald-800 dark:text-emerald-300' : 'text-amber-800 dark:text-amber-300'}
                                 >
                                   {PLATFORM_SPECS[p].shortLabel}: {h ? `@${h.handleWithoutAt}` : 'kosong'}
                                 </span>
@@ -942,8 +868,8 @@ export function ComposerProView({
                         onClick={() => insertToken(`{{${v.key}}}`, true)}
                         className="w-full flex items-center justify-between px-2.5 py-1.5 rounded-lg hover:bg-[#4969EA]/20 text-xs cursor-pointer"
                       >
-                        <span className="font-mono text-blue-200">{`{{${v.key}}}`}</span>
-                        <span className="text-[11px] text-slate-400">{v.label}</span>
+                        <span className="font-mono text-blue-700 dark:text-blue-200">{`{{${v.key}}}`}</span>
+                        <span className="text-xs text-muted">{v.label}</span>
                       </button>
                     ))
                   )}
@@ -951,29 +877,145 @@ export function ComposerProView({
               )}
             </div>
 
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAiStudio(true)}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-[#4969EA]/25 hover:bg-[#4969EA]/40 text-blue-700 dark:text-blue-100 border border-[#4969EA]/50 cursor-pointer"
+              >
+                <Sparkles className="w-3 h-3" />
+                Asisten AI
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setShowTemplates((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 cursor-pointer"
+                >
+                  Template
+                </button>
+                {showTemplates && (
+                  <div className="absolute left-0 mt-1.5 w-64 rounded-xl bg-popover border border-tint/15 shadow-2xl p-1.5 z-30 space-y-1">
+                    {copyTemplates.map((tpl) => (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => applyCopyTemplate(tpl)}
+                        className="w-full text-left p-2 rounded-lg hover:bg-tint/[0.06] cursor-pointer"
+                      >
+                        <div className="text-xs font-bold text-strong">{tpl.name}</div>
+                        <div className="text-[11px] text-muted truncate">{tpl.bodyTemplate}</div>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {(copyStrategy === 'per_platform' || copyStrategy === 'per_account') && (
+              <p className="text-xs text-amber-800 dark:text-amber-200">Sebagian akun memakai caption sendiri. Ubah di Opsi lanjutan.</p>
+            )}
+
+            <details className="rounded-xl border border-tint/10 p-3">
+              <summary className="cursor-pointer text-sm font-semibold text-body">Opsi lanjutan <span className="font-normal text-muted">(boleh dilewati)</span></summary>
+              <div className="mt-3 space-y-4">
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-soft">Perbedaan antar akun</h3>
+              <div className="flex flex-wrap gap-1 p-1 rounded-lg bg-field border border-tint/[0.08]">
+                {STRATEGIES.map((s) => (
+                  <button
+                    key={s.id}
+                    type="button"
+                    aria-pressed={copyStrategy === s.id}
+                    onClick={() => setCopyStrategy(s.id)}
+                    className={`flex-1 whitespace-nowrap px-2.5 py-1.5 rounded-md text-xs font-semibold transition cursor-pointer ${
+                      copyStrategy === s.id ? 'bg-[#4969EA] text-white' : 'text-muted hover:text-body'
+                    }`}
+                  >
+                    {s.label}
+                  </button>
+                ))}
+              </div>
+              <p className="text-xs text-muted">{STRATEGIES.find((s) => s.id === copyStrategy)?.hint}</p>
+            </div>
+
+
+            <div className="space-y-2">
+              <h3 className="text-xs font-semibold text-soft">Sisipkan ke caption</h3>
+              <div className="flex flex-wrap items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setAutocompleteMode('mention');
+                  setAutocompleteQuery('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-blue-500/15 hover:bg-blue-500/25 text-blue-700 dark:text-blue-200 border border-blue-500/30 cursor-pointer"
+              >
+                <AtSign className="w-3 h-3" />
+                Mention
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutocompleteMode('var');
+                  setAutocompleteQuery('');
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 cursor-pointer"
+              >
+                Isian otomatis
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  insertToken(
+                    SPINTAX_SNIPPETS[Math.floor(Math.random() * SPINTAX_SNIPPETS.length)] ??
+                      SPINTAX_SNIPPETS[0]
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-800 dark:text-emerald-200 border border-emerald-500/30 cursor-pointer"
+              >
+                <Shuffle className="w-3 h-3" />
+                Variasi kata
+              </button>
+              </div>
+            </div>
+
+            <details className="rounded-xl border border-tint/10 bg-tint/[0.02] p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-body">Isian otomatis: judul, brand, ajakan, link</summary>
+              <p className="mt-2 text-xs text-muted">Nilai ini menggantikan {'{{judul}}'}, {'{{brand}}'}, {'{{cta}}'}, dan {'{{link_bio}}'} di caption.</p>
+              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-soft">
+                <label>Judul<input type="text" value={varJudul} onChange={(e) => setVarJudul(e.target.value)} placeholder="Kosong = nama file" className={VARIABLE_FIELD_CLASS} /></label>
+                <label>Brand<input type="text" value={varBrand} onChange={(e) => setVarBrand(e.target.value)} className={VARIABLE_FIELD_CLASS} /></label>
+                <label>Ajakan (CTA)<input type="text" value={varCta} onChange={(e) => setVarCta(e.target.value)} className={VARIABLE_FIELD_CLASS} /></label>
+                <label>Link di bio<input type="text" value={varLinkBio} onChange={(e) => setVarLinkBio(e.target.value)} className={VARIABLE_FIELD_CLASS} /></label>
+              </div>
+            </details>
+
             {/* First Comment Global */}
             <div className="space-y-1.5">
-              <label className="text-[11px] font-semibold text-slate-400 flex items-center gap-1.5">
-                <MessageSquare className="w-3 h-3 text-blue-400" />
-                First Comment (Post-Publish Hook IG/YT • Manual Reminder TikTok)
+              <label className="text-xs font-semibold text-muted flex items-center gap-1.5">
+                <MessageSquare className="w-3 h-3 text-blue-700 dark:text-blue-400" />
+                Komentar pertama (otomatis di IG/YouTube, pengingat manual di TikTok)
               </label>
               <input
                 type="text"
                 value={globalFirstComment}
                 onChange={(e) => setGlobalFirstComment(e.target.value)}
                 placeholder="Komentar pertama otomatis setelah video terbit..."
-                className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3 py-2 text-xs text-body"
               />
             </div>
 
             {/* Hashtag Rotation Pools */}
-            <div className="space-y-2 pt-2 border-t border-white/[0.06]">
-              <div className="flex items-center justify-between text-[11px]">
-                <span className="font-semibold text-slate-300 flex items-center gap-1.5">
-                  <Hash className="w-3.5 h-3.5 text-blue-400" />
-                  Hashtag Rotation Pools
+            <details className="rounded-xl border border-tint/10 bg-tint/[0.02] p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-body">Hashtag ({selectedPoolIds.length} grup dipilih)</summary>
+              <div className="mt-2 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-soft flex items-center gap-1.5">
+                  <Hash className="w-3.5 h-3.5 text-blue-700 dark:text-blue-400" />
+                  Grup hashtag
                 </span>
-                <span className="text-slate-400">
+                <span className="text-muted">
                   Ambil acak{' '}
                   <input
                     type="number"
@@ -981,7 +1023,7 @@ export function ComposerProView({
                     max={20}
                     value={hashtagPickCount}
                     onChange={(e) => setHashtagPickCount(Math.max(0, Math.min(20, Math.trunc(Number(e.target.value) || 0))))}
-                    className="w-11 mx-1 rounded bg-[#111419] border border-white/15 px-1.5 py-0.5 text-center text-white"
+                    className="w-11 mx-1 rounded bg-field border border-tint/15 px-1.5 py-0.5 text-center text-strong"
                   />{' '}
                   tag unik
                 </span>
@@ -994,10 +1036,10 @@ export function ComposerProView({
                       key={pool.id}
                       type="button"
                       onClick={() => togglePool(pool.id)}
-                      className={`px-2.5 py-1 rounded-full text-[10px] font-semibold border transition cursor-pointer ${
+                      className={`px-2.5 py-1 rounded-full text-[11px] font-semibold border transition cursor-pointer ${
                         active
-                          ? 'bg-emerald-500/20 text-emerald-200 border-emerald-500/40'
-                          : 'bg-white/[0.03] text-slate-400 border-white/10 hover:text-white'
+                          ? 'bg-emerald-500/20 text-emerald-800 dark:text-emerald-200 border-emerald-500/40'
+                          : 'bg-tint/[0.03] text-muted border-tint/10 hover:text-strong'
                       }`}
                     >
                       {pool.name} ({pool.tags.length})
@@ -1005,13 +1047,14 @@ export function ComposerProView({
                   );
                 })}
               </div>
-            </div>
+              </div>
+            </details>
 
             {/* Level 2 Override: Per Platform */}
             {(copyStrategy === 'per_platform' || copyStrategy === 'per_account') && (
-              <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-                <div className="text-[11px] font-bold text-blue-300">
-                  Level 2 — Override per Platform
+              <div className="space-y-2.5 pt-2 border-t border-tint/[0.06]">
+                <div className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                  Caption per platform
                 </div>
                 <div className="flex gap-1.5">
                   {PLATFORMS.map((p) => (
@@ -1019,10 +1062,10 @@ export function ComposerProView({
                       key={p}
                       type="button"
                       onClick={() => setActiveOverrideTab(p)}
-                      className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-[11px] font-semibold border cursor-pointer ${
+                      className={`flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 rounded-lg text-xs font-semibold border cursor-pointer ${
                         activeOverrideTab === p
                           ? 'bg-[#4969EA] text-white border-[#4969EA]'
-                          : 'bg-[#111419] text-slate-400 border-white/10'
+                          : 'bg-field text-muted border-tint/10'
                       }`}
                     >
                       <PlatformIcon platform={p} className="w-3 h-3" />
@@ -1030,8 +1073,8 @@ export function ComposerProView({
                     </button>
                   ))}
                 </div>
-                <div className="flex items-center gap-2 text-[11px]">
-                  <span className="text-slate-400">Mode:</span>
+                <div className="flex items-center gap-2 text-xs">
+                  <span className="text-muted">Mode:</span>
                   <select
                     value={platformLayers[activeOverrideTab].mode}
                     onChange={(e) =>
@@ -1044,12 +1087,12 @@ export function ComposerProView({
                         }
                       }))
                     }
-                    className="rounded-lg bg-[#111419] border border-white/10 px-2 py-1 text-slate-100"
+                    className="rounded-lg bg-field border border-tint/10 px-2 py-1 text-body"
                   >
-                    <option value="inherit">inherit (ikuti Global)</option>
-                    <option value="custom">custom (tulis ulang)</option>
-                    <option value="template_spin">template_spin</option>
-                    <option value="ai_variant">ai_variant</option>
+                    <option value="inherit">Ikuti caption utama</option>
+                    <option value="custom">Tulis sendiri</option>
+                    <option value="template_spin">Variasi otomatis</option>
+                    <option value="ai_variant">Hasil AI</option>
                   </select>
                 </div>
                 {platformLayers[activeOverrideTab].mode !== 'inherit' && (
@@ -1062,7 +1105,7 @@ export function ComposerProView({
                         [activeOverrideTab]: { ...prev[activeOverrideTab], caption: e.target.value }
                       }))
                     }
-                    className="w-full rounded-xl bg-[#111419] border border-white/10 p-2.5 text-xs text-slate-100 outline-none focus:border-[#4969EA]"
+                    className="w-full rounded-xl bg-field border border-tint/10 p-2.5 text-xs text-body outline-none focus:border-[#4969EA]"
                     placeholder={`Caption khusus ${activeOverrideTab}...`}
                   />
                 )}
@@ -1071,14 +1114,14 @@ export function ComposerProView({
 
             {/* Level 3 Override: Per Akun */}
             {copyStrategy === 'per_account' && selectedAccounts.length > 0 && (
-              <div className="space-y-2.5 pt-2 border-t border-white/[0.06]">
-                <div className="text-[11px] font-bold text-emerald-300">
-                  Level 3 — Override unik per Akun
+              <div className="space-y-2.5 pt-2 border-t border-tint/[0.06]">
+                <div className="text-xs font-bold text-emerald-800 dark:text-emerald-300">
+                  Caption per akun
                 </div>
                 <select
                   value={overrideAccountId ?? ''}
                   onChange={(e) => setActiveAccountOverrideId(e.target.value)}
-                  className="w-full rounded-lg bg-[#111419] border border-white/10 px-2.5 py-1.5 text-xs text-slate-100"
+                  className="w-full rounded-lg bg-field border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                 >
                   {selectedAccounts.map((acc) => (
                     <option key={acc.id} value={acc.id}>
@@ -1103,11 +1146,11 @@ export function ComposerProView({
                             }
                           }))
                         }
-                        className="rounded-lg bg-[#111419] border border-white/10 px-2 py-1 text-[11px] text-slate-100"
+                        className="rounded-lg bg-field border border-tint/10 px-2 py-1 text-xs text-body"
                       >
-                        <option value="inherit">inherit (ikuti Platform/Global)</option>
-                        <option value="custom">custom (unik akun ini)</option>
-                        <option value="template_spin">template_spin</option>
+                        <option value="inherit">Ikuti caption platform/utama</option>
+                        <option value="custom">Tulis sendiri</option>
+                        <option value="template_spin">Variasi otomatis</option>
                       </select>
                       {layer.mode !== 'inherit' && (
                         <textarea
@@ -1120,7 +1163,7 @@ export function ComposerProView({
                             }))
                           }
                           placeholder="Tulis kata-kata unik khusus akun ini..."
-                          className="w-full rounded-xl bg-[#111419] border border-white/10 p-2.5 text-xs text-slate-100 outline-none focus:border-emerald-500"
+                          className="w-full rounded-xl bg-field border border-tint/10 p-2.5 text-xs text-body outline-none focus:border-emerald-500"
                         />
                       )}
                     </div>
@@ -1128,16 +1171,67 @@ export function ComposerProView({
                 })()}
               </div>
             )}
+              </div>
+            </details>
           </div>
 
-          {/* Native Platform Settings Ringkas */}
-          <div className="droply-card p-4 space-y-3">
-            <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-              3. Pengaturan Natif Platform
-            </h2>
+          {/* Ringkasan sebelum dijalankan */}
+          <div hidden={step !== 4} className="space-y-4">
+            <div className="droply-card p-4 space-y-3">
+              <div>
+                <h2 className="text-base font-bold text-strong">{matrix?.targets.length ?? 0} postingan akan dibuat</h2>
+                <p className="text-xs text-muted">Klik salah satu untuk melihat hasilnya di pratinjau.</p>
+              </div>
+              {!globalCaption.trim() && (
+                <p className="text-xs text-amber-800 dark:text-amber-200">Caption masih kosong.</p>
+              )}
+              <ul className="space-y-1.5">
+                {(matrix?.targets ?? []).map((t, index) => (
+                  <li key={t.targetId}>
+                    <button
+                      type="button"
+                      aria-pressed={activePreview?.targetId === t.targetId}
+                      onClick={() => {
+                        setPreviewTargetId(t.accountId);
+                        if (mediaItems.some((m) => m.id === t.mediaId)) setActiveMediaId(t.mediaId);
+                      }}
+                      className={`w-full flex items-center gap-3 rounded-xl border p-2.5 text-left cursor-pointer ${
+                        activePreview?.targetId === t.targetId ? 'border-[#4969EA] bg-[#4969EA]/15' : 'border-tint/10 hover:bg-tint/[0.04]'
+                      }`}
+                    >
+                      <span className={`p-1.5 rounded-lg border ${platformBadgeClasses(t.platform)}`}>
+                        <PlatformIcon platform={t.platform} className="w-4 h-4" />
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate text-sm font-semibold text-strong">{t.accountHandle}</span>
+                        <span className="block truncate text-xs text-muted">
+                          {mediaItems.find((m) => m.id === t.mediaId)?.metadata.fileName ?? 'Contoh tanpa file video'}
+                        </span>
+                        {scheduleLater && scheduleValid && (
+                          <span className="block text-xs text-blue-700 dark:text-blue-300">Jadwal: {formatTime(scheduleTime + index * gapMinutes * 60_000)}</span>
+                        )}
+                        {t.blockers.map((b, i) => (
+                          <span key={i} className="block text-xs text-rose-700 dark:text-rose-300">{b}</span>
+                        ))}
+                      </span>
+                      {t.canPublish
+                        ? <span className="flex items-center gap-1 text-xs font-semibold text-emerald-800 dark:text-emerald-300"><CheckCircle2 className="w-4 h-4" /> Siap</span>
+                        : <span className="flex items-center gap-1 text-xs font-semibold text-rose-700 dark:text-rose-300"><XCircle className="w-4 h-4" /> Bermasalah</span>}
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              {selectedAccounts.length === 0 && (
+                <p className="text-xs text-amber-800 dark:text-amber-200">Belum ada akun dipilih. Kembali ke langkah “Akun”.</p>
+              )}
+            </div>
+
+            <details className="droply-card p-4">
+              <summary className="cursor-pointer text-sm font-semibold text-body">Pengaturan platform <span className="font-normal text-muted">(sudah diisi default)</span></summary>
+              <div className="mt-3 space-y-3">
             {selectedPlatformsSet.has('instagram') && (
-              <div className="rounded-xl bg-[#111419]/70 border border-pink-500/20 p-3 space-y-2 text-[11px]">
-                <div className="font-bold text-pink-300 flex items-center gap-1.5">
+              <div className="rounded-xl bg-inset border border-pink-500/20 p-3 space-y-2 text-xs">
+                <div className="font-bold text-pink-700 dark:text-pink-300 flex items-center gap-1.5">
                   <PlatformIcon platform="instagram" className="w-3.5 h-3.5" />
                   Instagram Reels
                 </div>
@@ -1147,17 +1241,17 @@ export function ComposerProView({
                     value={collabInput}
                     onChange={(e) => setCollabInput(e.target.value)}
                     placeholder="Collaborators (@user1, @user2)"
-                    className="rounded-lg bg-[#1C2129] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100"
+                    className="rounded-lg bg-raised border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                   />
                   <input
                     type="text"
                     value={igMeta.locationId ?? ''}
                     onChange={(e) => setIgMeta((p) => ({ ...p, locationId: e.target.value }))}
                     placeholder="Location ID (opsional)"
-                    className="rounded-lg bg-[#1C2129] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100"
+                    className="rounded-lg bg-raised border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                   />
                 </div>
-                <div className="flex flex-wrap items-center justify-between gap-2 text-slate-300">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-soft">
                   <label className="flex items-center gap-1.5 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1167,7 +1261,7 @@ export function ComposerProView({
                     />
                     Share to Feed
                   </label>
-                  <span className="text-[10px] text-amber-200/80">
+                  <span className="text-[11px] text-amber-800 dark:text-amber-200">
                     Audio tren: gunakan audio tertanam di video
                   </span>
                 </div>
@@ -1175,13 +1269,13 @@ export function ComposerProView({
             )}
 
             {selectedPlatformsSet.has('tiktok') && (
-              <div className="rounded-xl bg-[#111419]/70 border border-cyan-400/20 p-3 space-y-2 text-[11px]">
+              <div className="rounded-xl bg-inset border border-cyan-400/20 p-3 space-y-2 text-xs">
                 <div className="flex items-center justify-between">
-                  <span className="font-bold text-cyan-300 flex items-center gap-1.5">
+                  <span className="font-bold text-cyan-800 dark:text-cyan-300 flex items-center gap-1.5">
                     <PlatformIcon platform="tiktok" className="w-3.5 h-3.5" />
                     TikTok
                   </span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/[0.06] text-slate-300">
+                  <span className="text-[11px] px-2 py-0.5 rounded-full bg-tint/[0.06] text-soft">
                     {ttMeta.publishMode === 'INBOX_DRAFT' ? 'Draft Inbox' : 'Direct Post'}
                   </span>
                 </div>
@@ -1195,14 +1289,14 @@ export function ComposerProView({
                       publishMode: level === 'INBOX_DRAFT' ? 'INBOX_DRAFT' : 'DIRECT_POST'
                     }));
                   }}
-                  className="w-full rounded-lg bg-[#1C2129] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100"
+                  className="w-full rounded-lg bg-raised border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                 >
                   <option value="INBOX_DRAFT">Inbox Draft (Tanpa wajib audit Direct Post)</option>
                   <option value="PUBLIC_TO_EVERYONE">Direct Post — Public</option>
                   <option value="MUTUAL_FOLLOW_FRIENDS">Direct Post — Friends</option>
                   <option value="SELF_ONLY">Direct Post — Private</option>
                 </select>
-                <div className="flex flex-wrap gap-3 text-slate-300">
+                <div className="flex flex-wrap gap-3 text-soft">
                   <label className="flex items-center gap-1 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1230,7 +1324,7 @@ export function ComposerProView({
                     />
                     Stitch
                   </label>
-                  <label className="flex items-center gap-1 cursor-pointer text-amber-200">
+                  <label className="flex items-center gap-1 cursor-pointer text-amber-800 dark:text-amber-200">
                     <input
                       type="checkbox"
                       checked={ttMeta.isAigc}
@@ -1239,7 +1333,7 @@ export function ComposerProView({
                     />
                     Label AI
                   </label>
-                  <label className="flex items-center gap-1 cursor-pointer text-blue-200">
+                  <label className="flex items-center gap-1 cursor-pointer text-blue-700 dark:text-blue-200">
                     <input
                       type="checkbox"
                       checked={ttMeta.brandContentToggle}
@@ -1255,8 +1349,8 @@ export function ComposerProView({
             )}
 
             {selectedPlatformsSet.has('youtube') && (
-              <div className="rounded-xl bg-[#111419]/70 border border-red-500/20 p-3 space-y-2 text-[11px]">
-                <div className="font-bold text-red-300 flex items-center gap-1.5">
+              <div className="rounded-xl bg-inset border border-red-500/20 p-3 space-y-2 text-xs">
+                <div className="font-bold text-red-700 dark:text-red-300 flex items-center gap-1.5">
                   <PlatformIcon platform="youtube" className="w-3.5 h-3.5" />
                   YouTube Shorts
                 </div>
@@ -1266,7 +1360,7 @@ export function ComposerProView({
                   value={ytMeta.title}
                   onChange={(e) => setYtMeta((p) => ({ ...p, title: e.target.value }))}
                   placeholder="Judul khusus YouTube Shorts (maks 100 char)"
-                  className="w-full rounded-lg bg-[#1C2129] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100"
+                  className="w-full rounded-lg bg-raised border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                 />
                 <div className="grid grid-cols-2 gap-2">
                   <select
@@ -1277,7 +1371,7 @@ export function ComposerProView({
                         privacyStatus: e.target.value as YouTubeMetadata['privacyStatus']
                       }))
                     }
-                    className="rounded-lg bg-[#1C2129] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100"
+                    className="rounded-lg bg-raised border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                   >
                     <option value="public">Public</option>
                     <option value="unlisted">Unlisted</option>
@@ -1288,10 +1382,10 @@ export function ComposerProView({
                     value={ytTagInput}
                     onChange={(e) => setYtTagInput(e.target.value)}
                     placeholder="tags: shorts, tips"
-                    className="rounded-lg bg-[#1C2129] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-100"
+                    className="rounded-lg bg-raised border border-tint/10 px-2.5 py-1.5 text-xs text-body"
                   />
                 </div>
-                <div className="flex flex-wrap gap-3 text-slate-300">
+                <div className="flex flex-wrap gap-3 text-soft">
                   <label className="flex items-center gap-1 cursor-pointer">
                     <input
                       type="checkbox"
@@ -1317,35 +1411,123 @@ export function ComposerProView({
                 </div>
               </div>
             )}
-          </div>
-        </section>
+              </div>
+            </details>
 
-        {/* ================= PANE KANAN: Pratinjau target & Similarity ================= */}
-        <section className="xl:col-span-4 min-w-0 space-y-4">
-          <div className="droply-card p-4 space-y-3.5">
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-slate-300">
-                Pratinjau target
-              </h2>
-              {(matrix?.targets.length ?? 0) > 1 && (
-                <span
-                  className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
-                    maxSim >= similarityThreshold
-                      ? 'bg-rose-500/15 text-rose-300 border-rose-500/35'
-                      : maxSim >= 60
-                        ? 'bg-amber-500/15 text-amber-200 border-amber-500/35'
-                        : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/35'
-                  }`}
+            <div className="droply-card p-4 space-y-3">
+              <h2 className="text-base font-bold text-strong">Kapan dijalankan?</h2>
+              <div className="grid grid-cols-2 gap-2">
+                {([[false, 'Sekarang'], [true, 'Jadwalkan']] as const).map(([later, label]) => (
+                  <button
+                    key={label}
+                    type="button"
+                    aria-pressed={scheduleLater === later}
+                    onClick={() => setScheduleLater(later)}
+                    className={`rounded-xl border py-2 text-sm font-semibold cursor-pointer ${
+                      scheduleLater === later ? 'border-[#4969EA] bg-[#4969EA]/15 text-strong' : 'border-tint/10 text-muted hover:text-strong'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              {scheduleLater && (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-soft">
+                    <label>Tanggal dan jam
+                      <input type="datetime-local" value={scheduleAt} onChange={(e) => setScheduleAt(e.target.value)} className={VARIABLE_FIELD_CLASS} />
+                    </label>
+                    <label>Jeda antar postingan
+                      <select value={gapMinutes} onChange={(e) => setGapMinutes(Number(e.target.value))} className={VARIABLE_FIELD_CLASS}>
+                        <option value={0}>Tanpa jeda (bersamaan)</option>
+                        <option value={15}>15 menit</option>
+                        <option value={30}>30 menit</option>
+                        <option value={60}>1 jam</option>
+                      </select>
+                    </label>
+                  </div>
+                  {!scheduleValid && <p className="text-xs text-amber-800 dark:text-amber-200">Pilih tanggal dan jam yang belum lewat.</p>}
+                  <p className="text-xs text-muted">Masih simulasi. Aplikasi harus tetap terbuka; jadwal yang terlewat dijalankan saat dibuka lagi.</p>
+                </div>
+              )}
+            {/* Action Buttons */}
+            <div className="space-y-2">
+              <button
+                type="button"
+                disabled={!canLaunch}
+                onClick={() => submit(onSubmitBatch)}
+                className="w-full py-2.5 rounded-xl text-xs font-bold droply-glow-btn text-white disabled:opacity-40 flex items-center justify-center gap-2 transition cursor-pointer"
+              >
+                <FlaskConical className="w-4 h-4" />
+                {scheduleLater ? 'Jadwalkan Simulasi' : 'Tes Simulasi (Dry-Run)'}: {matrix?.targets.length ?? 0} postingan
+              </button>
+
+              <div className="flex gap-2">
+                <button
+                  type="button"
+                  disabled={!matrix || isProbing}
+                   onClick={() => submit(onSaveDraft)}
+                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >
-                  Kemiripan Maks: {maxSim}%
-                </span>
+                  <Save className="w-3.5 h-3.5" />
+                  Simpan draf
+                </button>
+                <p className="flex-1 self-center text-xs text-muted">Upload asli belum tersedia. Simulasi tidak menerbitkan apa pun.</p>
+              </div>
+              {hasBlockers && (
+                <p className="text-xs text-rose-700 dark:text-rose-300 text-center">
+                  {!matrix ? 'Input Copy Engine tidak valid.' : 'Periksa target yang diblokir di video: ' + blockedMedia.map((slot) => slot.media?.metadata.fileName ?? slot.title).join(', ')}
+                </p>
               )}
             </div>
+            {/* Pilihan skenario Dry-Run */}
+            <details hidden={scheduleLater} className="rounded-xl bg-tint/[0.03] border border-tint/[0.06] p-3">
+              <summary className="cursor-pointer text-xs font-semibold text-soft">Opsi uji lanjutan</summary>
+              <p className="my-2 text-xs text-muted">Pilih skenario gangguan untuk disimulasikan.</p>
+              <select
+                value={dryRunScenario}
+                onChange={(e) =>
+                  setDryRunScenario(e.target.value as DryRunScenario)
+                }
+                className="w-full rounded-lg bg-field border border-tint/10 px-2.5 py-1.5 text-xs text-body"
+              >
+                <option value="normal">Normal (semua target sukses + first comment)</option>
+                <option value="transient_429">Simulasi 429 Rate-Limit (uji auto-retry backoff)</option>
+                <option value="expired_token">Simulasi Token Expired (uji aksi Hubungkan Ulang)</option>
+              </select>
+            </details>
 
-            <p className="text-[11px] text-slate-400">Video: {activeMedia?.metadata.fileName ?? 'Sampel simulasi (tanpa file)'}</p>
+            </div>
+          </div>
+          <div className="flex items-center justify-between gap-3">
+            <button type="button" disabled={step === 1} onClick={() => setStep(step - 1)} className="px-4 py-2.5 rounded-xl text-sm font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 disabled:opacity-40 cursor-pointer">
+              Kembali
+            </button>
+            {step < STEPS.length && (
+              <button type="button" onClick={() => { setPassedSteps((prev) => (prev.includes(step) ? prev : [...prev, step])); setStep(step + 1); }} className="droply-glow-btn px-5 py-2.5 rounded-xl text-sm font-bold text-white cursor-pointer">
+                Lanjut: {STEPS[step]}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* ================= PANE KANAN: Pratinjau target & Similarity ================= */}
+        <section hidden={step < 3} className="xl:col-span-5 min-w-0 space-y-4 xl:sticky xl:top-4">
+          <div className="droply-card p-4 space-y-3.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button type="button" onClick={shuffleAllSeeds} disabled={copyStrategy === 'shared'} className="order-last inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 disabled:opacity-40 cursor-pointer">
+                <Shuffle className="w-3.5 h-3.5 text-blue-700 dark:text-blue-300" />
+                Acak semua
+              </button>
+              <h2 className="text-xs font-bold uppercase tracking-wider text-soft">
+                Pratinjau hasil
+              </h2>
+            </div>
+
+            <p className="text-xs text-muted">Video: {activeMedia?.metadata.fileName ?? 'Sampel simulasi (tanpa file)'}</p>
             {previewTargets.length === 0 ? (
-              <p className="text-xs text-slate-400">
-                Pilih minimal 1 akun di kolom tengah untuk melihat hasil render Smart Mention & Spintax.
+              <p className="text-xs text-muted">
+                Pilih minimal 1 akun di langkah “Akun” untuk melihat hasilnya.
               </p>
             ) : (
               <>
@@ -1355,38 +1537,35 @@ export function ComposerProView({
                       key={t.targetId}
                       type="button"
                       onClick={() => setPreviewTargetId(t.accountId)}
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-semibold border transition cursor-pointer ${
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition cursor-pointer ${
                         activePreview?.targetId === t.targetId
                           ? 'bg-[#4969EA] text-white border-[#4969EA]'
-                          : 'bg-[#111419] text-slate-400 border-white/10 hover:text-white'
+                          : 'bg-field text-muted border-tint/10 hover:text-strong'
                       }`}
                     >
                       <PlatformIcon platform={t.platform} className="w-3 h-3" />
                       {t.accountHandle}
-                      {t.blockers.length > 0 && <XCircle className="w-3 h-3 text-rose-300" />}
+                      {t.blockers.length > 0 && <XCircle className="w-3 h-3 text-rose-700 dark:text-rose-300" />}
                     </button>
                   ))}
                 </div>
 
                 {activePreview && (
-                  <div className="rounded-xl bg-[#111419] border border-white/[0.09] p-4 space-y-3">
+                  <div className="rounded-xl bg-field border border-tint/[0.09] p-4 space-y-3">
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2">
                         <span className={`p-1.5 rounded-lg border ${platformBadgeClasses(activePreview.platform)}`}>
                           <PlatformIcon platform={activePreview.platform} className="w-3.5 h-3.5" />
                         </span>
                         <div>
-                          <div className="text-xs font-bold text-white">{activePreview.accountHandle}</div>
-                          <div className="text-[10px] text-slate-400">
-                            Sumber: <strong className="text-blue-300">{activePreview.inheritedFrom}</strong> • mode: {activePreview.effectiveMode}
-                          </div>
+                          <div className="text-xs font-bold text-strong">{activePreview.accountHandle}</div>
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => shuffleTargetSeed(activePreview.targetId)}
                          disabled={copyStrategy === 'shared'}
-                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold bg-white/[0.06] hover:bg-[#4969EA]/30 text-slate-200 border border-white/10 cursor-pointer"
+                        className="inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[11px] font-semibold bg-tint/[0.06] hover:bg-[#4969EA]/30 text-body border border-tint/10 cursor-pointer"
                         title="Acak ulang seed Spintax & hashtag hanya untuk video dan akun ini"
                       >
                         <RefreshCw className="w-3 h-3" />
@@ -1395,64 +1574,47 @@ export function ComposerProView({
                     </div>
 
                     {activePreview.platform === 'youtube' && activePreview.resolvedTitle && (
-                      <div className="text-xs font-bold text-white border-b border-white/[0.06] pb-2">
+                      <div className="text-xs font-bold text-strong border-b border-tint/[0.06] pb-2">
                         {activePreview.resolvedTitle}
                       </div>
                     )}
 
-                    <div className="text-xs text-slate-100 whitespace-pre-wrap leading-relaxed min-h-[72px]">
+                    <div className="text-xs text-body whitespace-pre-wrap leading-relaxed min-h-[72px]">
                       {activePreview.resolvedCaption || '(caption kosong)'}
                     </div>
 
                     {activePreview.resolvedFirstComment && (
-                      <div className="rounded-lg bg-[#1C2129] border border-white/[0.06] p-2.5 text-[11px] text-slate-300">
-                        <span className="text-blue-300 font-semibold">First Comment:</span>{' '}
+                      <div className="rounded-lg bg-raised border border-tint/[0.06] p-2.5 text-xs text-soft">
+                        <span className="text-blue-700 dark:text-blue-300 font-semibold">Komentar pertama:</span>{' '}
                         {activePreview.resolvedFirstComment}
                         {PLATFORM_LIMITS[activePreview.platform].capabilities.firstComment ===
                           'manual_reminder' && (
-                          <span className="ml-1.5 text-[10px] text-amber-300">(manual reminder)</span>
+                          <span className="ml-1.5 text-[11px] text-amber-800 dark:text-amber-300">(manual reminder)</span>
                         )}
                       </div>
                     )}
 
-                    <div className="flex flex-wrap gap-1.5 text-[10px] pt-2 border-t border-white/[0.06]">
+                    <div className="flex flex-wrap gap-1.5 text-[11px] pt-2 border-t border-tint/[0.06]">
                       <span
                         className={`px-2 py-0.5 rounded-full border ${
                           activePreview.charLength > activePreview.maxCharLimit
-                            ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                            : 'bg-white/[0.04] text-slate-300 border-white/10'
+                            ? 'bg-rose-500/15 text-rose-700 dark:text-rose-300 border-rose-500/30'
+                            : 'bg-tint/[0.04] text-soft border-tint/10'
                         }`}
                       >
-                        {activePreview.charLength}/{activePreview.maxCharLimit} char
+                        {activePreview.charLength}/{activePreview.maxCharLimit} karakter
                       </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-300 border border-white/10">
-                        #{activePreview.hashtagCount} tag
-                      </span>
-                      <span className="px-2 py-0.5 rounded-full bg-white/[0.04] text-slate-300 border border-white/10">
-                        @{activePreview.mentionCount} mention
-                      </span>
-                      {(matrix?.targets.length ?? 0) > 1 && (
-                        <span
-                          className={`px-2 py-0.5 rounded-full border ${
-                            activePreview.similarityScore >= similarityThreshold
-                              ? 'bg-rose-500/15 text-rose-300 border-rose-500/30'
-                              : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                          }`}
-                        >
-                          Mirip: {activePreview.similarityScore}%
-                        </span>
-                      )}
                     </div>
 
                     {activePreview.blockers.map((b, i) => (
-                      <div key={i} className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-[11px] text-rose-200 flex items-start gap-1.5">
-                        <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-400" />
+                      <div key={i} className="rounded-lg bg-rose-500/10 border border-rose-500/30 px-2.5 py-1.5 text-xs text-rose-700 dark:text-rose-200 flex items-start gap-1.5">
+                        <XCircle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-rose-700 dark:text-rose-400" />
                         <span>{b}</span>
                       </div>
                     ))}
                     {activePreview.warnings.map((w, i) => (
-                      <div key={i} className="rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 text-[11px] text-amber-200 flex items-start gap-1.5">
-                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-400" />
+                      <div key={i} className="rounded-lg bg-amber-500/10 border border-amber-500/25 px-2.5 py-1.5 text-xs text-amber-800 dark:text-amber-200 flex items-start gap-1.5">
+                        <AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-800 dark:text-amber-400" />
                         <span>{w}</span>
                       </div>
                     ))}
@@ -1461,63 +1623,6 @@ export function ComposerProView({
               </>
             )}
 
-            {/* Pilihan skenario Dry-Run */}
-            <div className="rounded-xl bg-white/[0.03] border border-white/[0.06] p-3 space-y-2">
-              <div className="text-[11px] font-semibold text-slate-300 flex items-center gap-1.5">
-                <FlaskConical className="w-3.5 h-3.5 text-amber-300" />
-                Skenario Simulasi (Dry-Run)
-              </div>
-              <select
-                value={dryRunScenario}
-                onChange={(e) =>
-                  setDryRunScenario(e.target.value as DryRunScenario)
-                }
-                className="w-full rounded-lg bg-[#111419] border border-white/10 px-2.5 py-1.5 text-[11px] text-slate-200"
-              >
-                <option value="normal">Normal (semua target sukses + first comment)</option>
-                <option value="transient_429">Simulasi 429 Rate-Limit (uji auto-retry backoff)</option>
-                <option value="expired_token">Simulasi Token Expired (uji aksi Hubungkan Ulang)</option>
-              </select>
-            </div>
-
-            {/* Action Buttons */}
-            <div className="space-y-2 pt-1">
-              <button
-                type="button"
-                disabled={!canLaunch}
-                onClick={() => submit(onSubmitBatch)}
-                className="w-full py-2.5 rounded-xl text-xs font-bold bg-amber-500/20 hover:bg-amber-500/30 text-amber-100 border border-amber-500/40 disabled:opacity-40 flex items-center justify-center gap-2 transition cursor-pointer"
-              >
-                <FlaskConical className="w-4 h-4" />
-                Tes Simulasi (Dry-Run) — {matrix?.targets.length ?? 0} Target
-              </button>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  disabled={!matrix || isProbing}
-                   onClick={() => submit(onSaveDraft)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-white/[0.05] hover:bg-white/[0.1] text-slate-200 border border-white/10 flex items-center justify-center gap-1.5 transition cursor-pointer"
-                >
-                  <Save className="w-3.5 h-3.5" />
-                  Draf
-                </button>
-                <button
-                  type="button"
-                  disabled
-                  title="Adapter live belum terhubung"
-                  className="droply-glow-btn flex-1 py-2.5 rounded-xl text-xs font-bold text-white disabled:opacity-40 flex items-center justify-center gap-2 transition cursor-pointer"
-                >
-                  <Rocket className="w-4 h-4" />
-                  Unggah Batch (belum tersedia)
-                </button>
-              </div>
-              {hasBlockers && (
-                <p className="text-[11px] text-rose-300 text-center">
-                  {!matrix ? 'Input Copy Engine tidak valid.' : 'Periksa target yang diblokir di video: ' + blockedMedia.map((slot) => slot.media?.metadata.fileName ?? slot.title).join(', ')}
-                </p>
-              )}
-            </div>
           </div>
         </section>
       </div>

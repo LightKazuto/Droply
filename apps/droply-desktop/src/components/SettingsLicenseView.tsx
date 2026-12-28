@@ -110,10 +110,10 @@ export function SettingsLicenseView({
   return (
     <div className="space-y-6">
       <header>
-        <h1 className="font-display text-2xl font-extrabold text-white tracking-tight">
-          Settings & License
+        <h1 className="font-display text-2xl font-extrabold text-strong tracking-tight">
+          Pengaturan
         </h1>
-        <p className="text-sm text-slate-400 mt-1">
+        <p className="text-sm text-muted mt-1">
           Aktivasi Lifetime License (maks 2 perangkat + grace period offline 14 hari), Mode Dry-Run, Copy Engine, dan BYOK AI.
         </p>
       </header>
@@ -122,8 +122,8 @@ export function SettingsLicenseView({
         <div
           className={`rounded-xl p-3.5 text-xs border flex items-center gap-2 ${
             feedback.type === 'ok'
-              ? 'bg-emerald-500/10 text-emerald-200 border-emerald-500/30'
-              : 'bg-rose-500/10 text-rose-200 border-rose-500/30'
+              ? 'bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 border-emerald-500/30'
+              : 'bg-rose-500/10 text-rose-700 dark:text-rose-200 border-rose-500/30'
           }`}
         >
           {feedback.type === 'ok' ? (
@@ -138,18 +138,18 @@ export function SettingsLicenseView({
       <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
         {/* Global Dry-Run & Upload Orchestrator Settings */}
         <div className="droply-card p-6 space-y-4">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-blue-400" />
+          <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+            <Sliders className="w-4 h-4 text-blue-700 dark:text-blue-400" />
             Mesin Upload & Copy Engine
           </h2>
 
           <label className="flex items-center justify-between rounded-xl bg-amber-500/[0.08] border border-amber-500/25 p-3.5 cursor-pointer">
             <div>
-              <div className="text-xs font-bold text-amber-200 flex items-center gap-1.5">
+              <div className="text-xs font-bold text-amber-800 dark:text-amber-200 flex items-center gap-1.5">
                 <FlaskConical className="w-3.5 h-3.5" />
                 Mode Simulasi Global (Dry-Run)
               </div>
-              <div className="text-[11px] text-amber-100/75 mt-0.5">
+              <div className="text-xs text-amber-800 dark:text-amber-100 mt-0.5">
                 Simulasi tidak memakai kuota API. Mematikan sakelar ini tidak mengaktifkan publikasi live.
               </div>
             </div>
@@ -163,8 +163,8 @@ export function SettingsLicenseView({
 
           <div className="space-y-2">
             <div className="flex justify-between text-xs">
-              <span className="text-slate-300 font-semibold">Ambang Peringatan Kemiripan (Jaccard)</span>
-              <span className="font-mono text-blue-300">{settings.similarityThreshold}%</span>
+              <span className="text-soft font-semibold">Ambang Peringatan Kemiripan (Jaccard)</span>
+              <span className="font-mono text-blue-700 dark:text-blue-300">{settings.similarityThreshold}%</span>
             </div>
             <input
               type="range"
@@ -181,7 +181,7 @@ export function SettingsLicenseView({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300">Concurrency / Platform</span>
+              <span className="text-xs font-semibold text-soft">Concurrency / Platform</span>
               <input
                 type="number"
                 min={1}
@@ -193,11 +193,11 @@ export function SettingsLicenseView({
                     maxConcurrentPerPlatform: Math.max(1, Math.min(5, Number(e.target.value) || 1))
                   })
                 }
-                className="w-full rounded-xl bg-[#111419] border border-white/10 px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 px-3 py-2 text-xs text-body"
               />
             </label>
             <label className="block space-y-1">
-              <span className="text-xs font-semibold text-slate-300">Delay First Comment (detik)</span>
+              <span className="text-xs font-semibold text-soft">Delay First Comment (detik)</span>
               <input
                 type="number"
                 min={0}
@@ -209,13 +209,13 @@ export function SettingsLicenseView({
                     defaultFirstCommentDelaySec: Math.max(0, Number(e.target.value) || 0)
                   })
                 }
-                className="w-full rounded-xl bg-[#111419] border border-white/10 px-3 py-2 text-xs text-slate-100"
+                className="w-full rounded-xl bg-field border border-tint/10 px-3 py-2 text-xs text-body"
               />
             </label>
           </div>
 
           <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-300">Kebijakan Missing @Mention</span>
+            <span className="text-xs font-semibold text-soft">Kebijakan Missing @Mention</span>
             <select
               value={settings.missingMentionPolicy}
               onChange={(e) =>
@@ -224,17 +224,17 @@ export function SettingsLicenseView({
                   missingMentionPolicy: e.target.value as DesktopSettings['missingMentionPolicy']
                 })
               }
-              className="w-full rounded-xl bg-[#111419] border border-white/10 px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 px-3 py-2 text-xs text-body"
             >
               <option value="fallback_display_name">Fallback ke Nama Tampilan (tampilkan peringatan)</option>
               <option value="block">Blokir sebelum upload sampai handle dilengkapi</option>
             </select>
           </label>
 
-          <label className="flex items-center justify-between rounded-xl bg-white/[0.03] border border-white/[0.07] p-3 cursor-pointer">
+          <label className="flex items-center justify-between rounded-xl bg-tint/[0.03] border border-tint/[0.07] p-3 cursor-pointer">
             <div>
-              <div className="text-xs font-semibold text-white">Auto-Truncate Guard</div>
-              <div className="text-[11px] text-slate-400">
+              <div className="text-xs font-semibold text-strong">Auto-Truncate Guard</div>
+              <div className="text-xs text-muted">
                 Potong aman di batas kata jika caption melebihi batas karakter platform.
               </div>
             </div>
@@ -250,15 +250,15 @@ export function SettingsLicenseView({
         {/* License Key Card */}
         <div className="droply-card p-6 space-y-5">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-white flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-blue-400" />
+            <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-blue-700 dark:text-blue-400" />
               Lifetime License Key
             </h2>
             <span
-              className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+              className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border ${
                 license?.status === 'active'
-                  ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30'
-                  : 'bg-amber-500/15 text-amber-200 border-amber-500/30'
+                  ? 'bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 border-emerald-500/30'
+                  : 'bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30'
               }`}
             >
               {license?.status === 'active' ? 'Aktif' : 'Belum diaktivasi'}
@@ -267,25 +267,25 @@ export function SettingsLicenseView({
 
           {license?.status === 'active' ? (
             <div className="space-y-4">
-              <div className="rounded-xl bg-[#111419] border border-white/[0.08] p-4 space-y-2 text-xs">
+              <div className="rounded-xl bg-field border border-tint/[0.08] p-4 space-y-2 text-xs">
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Paket</span>
-                  <span className="font-semibold text-white">{license.plan}</span>
+                  <span className="text-muted">Paket</span>
+                  <span className="font-semibold text-strong">{license.plan}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">License Key</span>
-                  <span className="font-mono text-blue-300">{license.maskedKey}</span>
+                  <span className="text-muted">License Key</span>
+                  <span className="font-mono text-blue-700 dark:text-blue-300">{license.maskedKey}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className="text-slate-400">Slot Perangkat</span>
-                  <span className="font-semibold text-emerald-300">
+                  <span className="text-muted">Slot Perangkat</span>
+                  <span className="font-semibold text-emerald-800 dark:text-emerald-300">
                     {license.activeDevices} / {license.maxDevices} perangkat
                   </span>
                 </div>
                 {license.leaseExpiresAt && (
                   <div className="flex justify-between">
-                    <span className="text-slate-400">Grace period offline s/d</span>
-                    <span className="text-slate-200">
+                    <span className="text-muted">Grace period offline s/d</span>
+                    <span className="text-body">
                       {new Date(license.leaseExpiresAt).toLocaleDateString('id-ID')}
                     </span>
                   </div>
@@ -295,7 +295,7 @@ export function SettingsLicenseView({
                 type="button"
                 disabled={busy}
                 onClick={() => void handleDeactivate()}
-                className="w-full py-2.5 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/25 transition cursor-pointer"
+                className="w-full py-2.5 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/25 transition cursor-pointer"
               >
                 Nonaktifkan Perangkat Ini
               </button>
@@ -303,7 +303,7 @@ export function SettingsLicenseView({
           ) : (
             <form onSubmit={(e) => void handleActivate(e)} className="space-y-3.5">
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-soft mb-1.5">
                   License Key
                 </label>
                 <input
@@ -311,26 +311,26 @@ export function SettingsLicenseView({
                   value={licenseKey}
                   onChange={(e) => setLicenseKey(e.target.value)}
                   placeholder="DROPLY-XXXX-XXXX-XXXX"
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3.5 py-2.5 text-sm font-mono text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3.5 py-2.5 text-sm font-mono text-body"
                 />
-                <p className="text-[11px] text-slate-500 mt-1">
+                <p className="text-xs text-faint mt-1">
                   Key demo development: <code>DROPLY-DEV-2026-0001</code>
                 </p>
               </div>
               <div>
-                <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                <label className="block text-xs font-semibold text-soft mb-1.5">
                   Nama Perangkat
                 </label>
                 <input
                   type="text"
                   value={deviceName}
                   onChange={(e) => setDeviceName(e.target.value)}
-                  className="w-full rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3.5 py-2.5 text-sm text-slate-100"
+                  className="w-full rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3.5 py-2.5 text-sm text-body"
                 />
               </div>
-              <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <div className="flex items-center gap-2 text-xs text-faint">
                 <Laptop className="w-3.5 h-3.5" />
-                Device ID: <span className="font-mono text-slate-400">{deviceId}</span>
+                Device ID: <span className="font-mono text-muted">{deviceId}</span>
               </div>
               <button
                 type="submit"
@@ -345,12 +345,12 @@ export function SettingsLicenseView({
 
         {/* BYOK AI Keychain Reference */}
         <div className="droply-card p-6 space-y-4">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Sparkles className="w-4 h-4 text-blue-400" />
+          <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-blue-700 dark:text-blue-400" />
             AI Provider & BYOK Keychain
           </h2>
           <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-300">Provider AI Caption</span>
+            <span className="text-xs font-semibold text-soft">Provider AI Caption</span>
             <select
               value={settings.byokProvider}
               onChange={(e) =>
@@ -359,7 +359,7 @@ export function SettingsLicenseView({
                   byokProvider: e.target.value as DesktopSettings['byokProvider']
                 })
               }
-              className="w-full rounded-xl bg-[#111419] border border-white/10 px-3 py-2 text-xs text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 px-3 py-2 text-xs text-body"
             >
               <option value="classai">ClassAI Router (via droply-server)</option>
               <option value="gemini">Google Gemini (BYOK — OS Keychain)</option>
@@ -367,15 +367,15 @@ export function SettingsLicenseView({
             </select>
           </label>
           <label className="block space-y-1">
-            <span className="text-xs font-semibold text-slate-300">Referensi OS Keychain</span>
+            <span className="text-xs font-semibold text-soft">Referensi OS Keychain</span>
             <input
               type="text"
               value={settings.byokKeychainRef}
               onChange={(e) => onUpdateSettings({ ...settings, byokKeychainRef: e.target.value })}
               placeholder="keychain://droply/ai/gemini_default"
-              className="w-full rounded-xl bg-[#111419] border border-white/10 px-3 py-2 text-xs font-mono text-slate-100"
+              className="w-full rounded-xl bg-field border border-tint/10 px-3 py-2 text-xs font-mono text-body"
             />
-            <p className="text-[11px] text-slate-500">
+            <p className="text-xs text-faint">
               Secret API Key tidak pernah disimpan plaintext di SQLite — hanya referensi vault.
             </p>
           </label>
@@ -383,8 +383,8 @@ export function SettingsLicenseView({
 
         {/* Server Config */}
         <div className="droply-card p-6 space-y-4">
-          <h2 className="text-sm font-bold text-white flex items-center gap-2">
-            <Server className="w-4 h-4 text-blue-400" />
+          <h2 className="text-sm font-bold text-strong flex items-center gap-2">
+            <Server className="w-4 h-4 text-blue-700 dark:text-blue-400" />
             URL droply-server (Thin OAuth Proxy)
           </h2>
           <div className="flex gap-2">
@@ -392,21 +392,21 @@ export function SettingsLicenseView({
               type="url"
               value={serverUrl}
               onChange={(e) => setServerUrl(e.target.value)}
-              className="flex-1 rounded-xl bg-[#111419] border border-white/10 focus:border-[#4969EA] outline-none px-3.5 py-2.5 text-xs text-slate-100"
+              className="flex-1 rounded-xl bg-field border border-tint/10 focus:border-[#4969EA] outline-none px-3.5 py-2.5 text-xs text-body"
             />
             <button
               type="button"
               onClick={() => void handleCheckServer()}
-              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.1] text-slate-200 border border-white/10 cursor-pointer"
+              className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-tint/[0.06] hover:bg-tint/[0.1] text-body border border-tint/10 cursor-pointer"
             >
               Cek
             </button>
           </div>
-          {healthStatus && <p className="text-[11px] text-slate-400">Status: {healthStatus}</p>}
+          {healthStatus && <p className="text-xs text-muted">Status: {healthStatus}</p>}
           <button
             type="button"
             onClick={handleSaveSettings}
-            className="w-full py-2.5 rounded-xl text-xs font-semibold bg-white/[0.06] hover:bg-white/[0.1] text-white border border-white/10 transition cursor-pointer"
+            className="w-full py-2.5 rounded-xl text-xs font-semibold bg-tint/[0.06] hover:bg-tint/[0.1] text-strong border border-tint/10 transition cursor-pointer"
           >
             Simpan Pengaturan
           </button>

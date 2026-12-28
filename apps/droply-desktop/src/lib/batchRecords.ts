@@ -7,7 +7,8 @@ const DEMO_SIZE = 6_291_456;
 
 /** Snapshot the exact rows shown in Composer. Never render again at execution time. */
 export function createBatchRecords(
-  matrix: BatchMatrix, masterCaption: string, strategy: CopyStrategy, status: 'draft' | 'queued'
+  matrix: BatchMatrix, masterCaption: string, strategy: CopyStrategy, status: 'draft' | 'queued',
+  schedule?: { at: number; gapMs: number }
 ): { posts: PostRecord[]; targets: DesktopPostTargetRecord[] } {
   if (status === 'queued' && (matrix.hasBlockers || matrix.targets.length === 0)) {
     throw new Error('Perbaiki pre-flight sebelum menjalankan simulasi.');
@@ -33,7 +34,9 @@ export function createBatchRecords(
         platform: row.platform, overrideMode: row.effectiveMode, resolvedTitle: row.resolvedTitle,
         resolvedCaption: row.resolvedCaption, captionSnapshot: row.resolvedCaption, spintaxSeed: row.spintaxSeed,
         firstCommentText: row.resolvedFirstComment, firstCommentStatus: row.resolvedFirstComment ? 'pending' : 'none',
-        publishMode: 'DRY_RUN', settingsJson: JSON.stringify(row.metadata), status,
+        publishMode: 'DRY_RUN', settingsJson: JSON.stringify(row.metadata),
+        status: schedule && status === 'queued' ? 'scheduled' : status,
+        ...(schedule && status === 'queued' && { scheduledAt: schedule.at + targets.length * schedule.gapMs }),
         progress: 0, bytesUploaded: 0, totalBytes: meta?.fileSizeBytes ?? DEMO_SIZE,
         attempts: 0, nextRetryAt: null, remoteId: null, remoteStatus: null,
         similarityScore: row.similarityScore, lastErrorCode: null, lastErrorMessage: null,
