@@ -53,7 +53,10 @@ test('video tidak kompatibel di posisi kedua memblokir seluruh batch, tetapi dra
   const matrix = planBatchMatrix(request);
   assert.equal(matrix.hasBlockers, true);
   assert.ok(matrix.targets.filter((row) => row.mediaId === 'satu').every((row) => row.canPublish));
-  assert.ok(matrix.targets.filter((row) => row.mediaId === 'dua').every((row) => !row.canPublish));
+  // Landscape ditolak Instagram, tetapi YouTube menerimanya sebagai video biasa.
+  const canPublish = (platform: string) => matrix.targets.find((row) => row.mediaId === 'dua' && row.platform === platform)?.canPublish;
+  assert.equal(canPublish('instagram'), false);
+  assert.equal(canPublish('youtube'), true);
   assert.throws(() => createBatchRecords(matrix, '', request.strategy, 'queued'), /pre-flight/);
   assert.doesNotThrow(() => createBatchRecords(matrix, '', request.strategy, 'draft'));
 });

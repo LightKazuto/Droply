@@ -261,6 +261,7 @@ export function App() {
       posts: [...posts, ...prev.posts],
       postTargets: [...targets.map((t) => ({ ...t, serverJob: true })), ...prev.postTargets]
     }));
+    setComposerKey((k) => k + 1);
     setActiveTab('queue');
     showToast(`Draf tersimpan di server (${targets.length} target).`);
   };
@@ -296,6 +297,8 @@ export function App() {
       posts: [...posts, ...prev.posts],
       postTargets: [...targets, ...prev.postTargets]
     }));
+    // Sudah terkirim: kosongkan form supaya video yang sama tidak terkirim dua kali.
+    setComposerKey((k) => k + 1);
     setActiveTab('queue');
     const liveCount = targets.filter((t) => t.live).length;
     if (payload.schedule) {
@@ -501,7 +504,8 @@ export function App() {
 
       <main className="flex-1 min-w-0 overflow-y-auto px-4 py-5 pb-24 md:px-6 md:py-6 lg:px-8">
         <div className="max-w-[1480px] mx-auto">
-          {activeTab === 'composer' && (
+          {/* Tetap terpasang agar video dan isian tidak hilang saat pindah halaman. */}
+          <div hidden={activeTab !== 'composer'}>
             <ComposerProView
               key={composerKey}
               workspaces={db.workspaces}
@@ -528,7 +532,7 @@ export function App() {
                 setSettings((prev) => ({ ...prev, preferredAiModel: model }))
               }
             />
-          )}
+          </div>
 
           {activeTab === 'queue' && (
             <QueueHistoryView

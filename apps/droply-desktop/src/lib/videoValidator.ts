@@ -42,6 +42,11 @@ export function validateVideoForPlatform(
   const sizeMb = meta.fileSizeBytes / (1024 * 1024);
   const targetRatio = 9 / 16;
   const ratioDiff = Math.abs(meta.aspectRatio - targetRatio);
+  // YouTube menerima video biasa juga. Shorts = vertikal/persegi dan maksimal 3 menit.
+  const youtube = platform === 'youtube';
+  const regularVideo = youtube && (meta.width > meta.height || durationSec > spec.maxDurationSec);
+  const shortSide = Math.min(meta.width, meta.height);
+  const longSide = Math.max(meta.width, meta.height);
 
   const checks: ValidationCheckItem[] = [
     {
@@ -56,13 +61,16 @@ export function validateVideoForPlatform(
       key: 'ratio',
       label: 'Rasio',
       status:
-        ratioDiff <= spec.aspectRatioTolerance
-          ? 'pass'
-          : meta.height >= meta.width
-            ? 'warn'
-            : 'fail',
-      detail:
-        ratioDiff <= spec.aspectRatioTolerance
+        regularVideo
+          ? 'warn'
+          : ratioDiff <= spec.aspectRatioTolerance
+            ? 'pass'
+            : meta.height >= meta.width || youtube
+              ? 'warn'
+              : 'fail',
+      detail: regularVideo
+        ? `${formatAspectRatio(meta.width, meta.height)} (terbit sebagai video biasa, bukan Shorts)`
+        : ratioDiff <= spec.aspectRatioTolerance
           ? `${formatAspectRatio(meta.width, meta.height)} (vertikal ideal)`
           : `${formatAspectRatio(meta.width, meta.height)} (rekomendasi ${spec.recommendedRatio})`
     },
@@ -70,9 +78,9 @@ export function validateVideoForPlatform(
       key: 'resolution',
       label: 'Resolusi',
       status:
-        meta.width >= spec.minWidth && meta.height >= spec.minHeight
+        (youtube ? shortSide : meta.width) >= spec.minWidth && (youtube ? longSide : meta.height) >= spec.minHeight
           ? 'pass'
-          : meta.width >= 360
+          : (youtube ? shortSide : meta.width) >= 360
             ? 'warn'
             : 'fail',
       detail: `${meta.width}×${meta.height}px`
@@ -81,10 +89,14 @@ export function validateVideoForPlatform(
       key: 'duration',
       label: 'Durasi',
       status:
-        durationSec >= spec.minDurationSec && durationSec <= spec.maxDurationSec
-          ? 'pass'
-          : 'fail',
-      detail: `${formatDuration(meta.durationMs)} (min ${spec.minDurationSec} dtk, maks ${Math.floor(spec.maxDurationSec / 60)}m)`
+        durationSec < spec.minDurationSec
+          ? 'fail'
+          : durationSec <= spec.maxDurationSec
+            ? 'pass'
+            : youtube ? 'warn' : 'fail',
+      detail: youtube && durationSec > spec.maxDurationSec
+        ? `${formatDuration(meta.durationMs)} (lebih dari 3m, jadi video biasa)`
+        : `${formatDuration(meta.durationMs)} (min ${spec.minDurationSec} dtk, maks ${Math.floor(spec.maxDurationSec / 60)}m)`
     },
     {
       key: 'size',
