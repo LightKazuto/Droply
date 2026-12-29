@@ -12,8 +12,7 @@ import {
   type ComposerProSubmitPayload
 } from './components/ComposerProView';
 import { AccountsView } from './components/AccountsView';
-import { LoginScreen } from './components/LoginScreen';
-import { getSession, getSessionStatus, signOut, type SessionStatus } from './lib/session';
+import { getSession } from './lib/session';
 import { YouTubePilotPanel } from './components/YouTubePilotPanel';
 import { getLocalPilotUrl, YOUTUBE_CALLBACK, getSavedChannel } from './lib/youtubePilot';
 import { MentionVaultView } from './components/MentionVaultView';
@@ -41,7 +40,7 @@ import { createBatchRecords } from './lib/batchRecords';
 import { cancelServerTarget, deleteServerTarget, listServerTargets, runServerTarget, scheduleServerTarget, submitSchedule } from './lib/queueClient';
 import type { DryRunScenario } from './lib/uploadEngine/adapter';
 
-export function App() {
+export function App({ username, onSignOut }: { username: string; onSignOut: () => void }) {
   const [activeTab, setActiveTab] = useState<NavTab>(() => window.location.pathname === YOUTUBE_CALLBACK ? 'accounts' : 'composer');
   const [db, setDb] = useState<LocalDatabaseSnapshot>(() => loadDatabase());
   const [settings, setSettings] = useState<DesktopSettings>(() => loadSettings());
@@ -73,18 +72,6 @@ export function App() {
   const [channelVersion, setChannelVersion] = useState(0);
   const refreshChannel = useCallback(() => setChannelVersion((v) => v + 1), []);
 
-  const [session, setSession] = useState<SessionStatus | null | undefined>(undefined);
-  const [sessionVersion, setSessionVersion] = useState(0);
-  const refreshSession = useCallback(() => {
-    setSessionVersion((v) => v + 1);
-    refreshChannel();
-  }, [refreshChannel]);
-  useEffect(() => {
-    let current = true;
-    setSession(undefined);
-    void getSessionStatus(settings.serverUrl).then((next) => { if (current) setSession(next); });
-    return () => { current = false; };
-  }, [settings.serverUrl, sessionVersion]);
   useEffect(() => {
     if (!pilotUrl) return setYoutubeChannel(null);
     let current = true;
@@ -524,17 +511,6 @@ export function App() {
     [db.accounts]
   );
 
-  if (!session?.user) {
-    return (
-      <LoginScreen
-        serverUrl={settings.serverUrl}
-        status={session}
-        onServerUrl={(serverUrl) => setSettings((prev) => ({ ...prev, serverUrl }))}
-        onChanged={refreshSession}
-      />
-    );
-  }
-
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-field text-body">
       <Sidebar
@@ -620,8 +596,8 @@ export function App() {
             <AccountsView
               connection={<>
                 <section className="droply-card p-5 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
-                  <span>Masuk sebagai <strong className="text-strong">{session.user.username}</strong></span>
-                  <button type="button" onClick={() => void signOut(settings.serverUrl).then(refreshSession)} className="rounded-lg border border-tint/15 px-3 py-1.5 text-xs font-semibold text-body hover:bg-tint/[0.08] cursor-pointer">Keluar</button>
+                  <span>Masuk sebagai <strong className="text-strong">{username}</strong></span>
+                  <button type="button" onClick={onSignOut} className="rounded-lg border border-tint/15 px-3 py-1.5 text-xs font-semibold text-body hover:bg-tint/[0.08] cursor-pointer">Keluar</button>
                 </section>
                 {pilotUrl && <YouTubePilotPanel key={`${pilotUrl}:${channelVersion}`} serverUrl={pilotUrl} onChanged={refreshChannel} />}
               </>}

@@ -66,6 +66,13 @@ try {
   await send('Network.setBlockedURLs', { urls: ['https://*'] });
   await send('Page.enable');
   await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    // Pengguna baru mulai tanpa akun, jadi tes ini menyiapkan akun demonya sendiri.
+    if (!localStorage.getItem('droply_desktop_store_v2:usr_smoke')) {
+      localStorage.setItem('droply_desktop_store_v2:usr_smoke', JSON.stringify({ accounts: ['instagram', 'tiktok', 'youtube'].map((platform) => ({
+        id: 'acc_' + platform, workspaceId: 'ws_default', platform, displayName: platform, handle: '@' + platform,
+        status: 'connected', avatarUrl: null, createdAt: 0, updatedAt: 0
+      })) }));
+    }
     const real = window.fetch;
     window.fetch = (input, init) => String(input).endsWith('/session/status')
       ? Promise.resolve(Response.json({ hasUsers: true, registrationOpen: false, user: { id: 'usr_smoke', username: 'smoke' } }))
@@ -81,7 +88,7 @@ try {
   await waitFor(() => evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('Tes Simulasi') && !b.disabled)`));
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Tes Simulasi')).click()`);
   await waitFor(() => evaluate(`Array.from(document.querySelectorAll('h1')).some(h => h.offsetParent && h.textContent.includes('Antrean'))`));
-  const snapshot = () => evaluate(`JSON.parse(localStorage.getItem('droply_desktop_store_v2'))`);
+  const snapshot = () => evaluate(`JSON.parse(localStorage.getItem('droply_desktop_store_v2:usr_smoke'))`);
   const finished = await waitFor(async () => {
     const data = await snapshot();
     return data?.postTargets.length === 3 && data.postTargets.every((target) => target.status === 'succeeded') ? data : null;

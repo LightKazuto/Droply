@@ -398,8 +398,18 @@ function getDefaultAccounts(now = Date.now()): DesktopAccountRecord[] {
   ];
 }
 
+/** Pengguna baru mulai kosong; data contoh hanya untuk pemakaian tanpa login (test). */
+function getEmptySnapshot(now = Date.now()): LocalDatabaseSnapshot {
+  return {
+    workspaces: getDefaultWorkspaces(now).slice(0, 1),
+    accounts: [], posts: [], postTargets: [], templates: [], copyTemplates: [],
+    mentionContacts: [], hashtagPools: [], uploadLogs: [], license: null
+  };
+}
+
 function getDefaultSnapshot(): LocalDatabaseSnapshot {
   const now = Date.now();
+  if (storageScope) return getEmptySnapshot(now);
   return {
     workspaces: getDefaultWorkspaces(now),
     accounts: getDefaultAccounts(now),
@@ -443,9 +453,37 @@ export function recoverInterruptedTargets(targets: DesktopPostTargetRecord[]): D
     : target);
 }
 
+/** Id pengguna yang sedang login. Data tiap pengguna disimpan dengan kunci sendiri. */
+let storageScope = '';
+const scoped = (key: string) => (storageScope ? `${key}:${storageScope}` : key);
+
+/**
+ * Data dari sebelum dipisah per pengguna dipindahkan (bukan disalin) ke pengguna
+ * pertama yang login di browser ini. Alamat server tetap dipakai bersama.
+ */
+export function setStorageScope(userId: string): void {
+  storageScope = userId;
+  try {
+    for (const key of [STORAGE_KEY, LEGACY_STORAGE_KEY]) {
+      const old = localStorage.getItem(key);
+      if (old === null || localStorage.getItem(scoped(key)) !== null) continue;
+      localStorage.setItem(scoped(key), old);
+      localStorage.removeItem(key);
+    }
+    const shared = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<DesktopSettings>;
+    const { serverUrl, ...personal } = shared;
+    if (Object.keys(personal).length && localStorage.getItem(scoped(SETTINGS_KEY)) === null) {
+      localStorage.setItem(scoped(SETTINGS_KEY), JSON.stringify(personal));
+      localStorage.setItem(SETTINGS_KEY, JSON.stringify(serverUrl ? { serverUrl } : {}));
+    }
+  } catch {
+    // Penyimpanan penuh atau rusak: data lama dibiarkan di tempatnya.
+  }
+}
+
 export function loadDatabase(): LocalDatabaseSnapshot {
   try {
-    const rawV2 = localStorage.getItem(STORAGE_KEY);
+    const rawV2 = localStorage.getItem(scoped(STORAGE_KEY));
     if (rawV2) {
       const parsed = JSON.parse(rawV2) as Partial<LocalDatabaseSnapshot>;
       const now = Date.now();
@@ -475,7 +513,7 @@ export function loadDatabase(): LocalDatabaseSnapshot {
     }
 
     // Migrasi otomatis dari v1 jika ada
-    const rawV1 = localStorage.getItem(LEGACY_STORAGE_KEY);
+    const rawV1 = localStorage.getItem(scoped(LEGACY_STORAGE_KEY));
     const seed = getDefaultSnapshot();
     if (rawV1) {
       const parsedV1 = JSON.parse(rawV1) as Partial<LocalDatabaseSnapshot>;
@@ -504,14 +542,14 @@ export function saveDatabase(snapshot: LocalDatabaseSnapshot): void {
       ...snapshot,
       uploadLogs: snapshot.uploadLogs.slice(0, 400)
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(trimmed));
+    localStorage.setItem(scoped(STORAGE_KEY), JSON.stringify(trimmed));
   } catch {
     const slim: LocalDatabaseSnapshot = {
       ...snapshot,
       uploadLogs: snapshot.uploadLogs.slice(0, 120),
       posts: snapshot.posts.map((p) => ({ ...p, thumbnailDataUrl: null }))
     };
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(slim));
+    localStorage.setItem(scoped(STORAGE_KEY), JSON.stringify(slim));
   }
 }
 
@@ -532,13 +570,11 @@ export function loadSettings(): DesktopSettings {
   };
 
   try {
-    const raw = localStorage.getItem(SETTINGS_KEY);
-    if (raw) {
-      return {
-        ...defaults,
-        ...JSON.parse(raw)
-      };
-    }
+    const shared = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') as Partial<DesktopSettings>;
+    const personal = storageScope
+      ? JSON.parse(localStorage.getItem(scoped(SETTINGS_KEY)) ?? '{}') as Partial<DesktopSettings>
+      : shared;
+    return { ...defaults, ...personal, ...(shared.serverUrl && { serverUrl: shared.serverUrl }) };
   } catch {
     // Fallback default
   }
@@ -546,7 +582,9 @@ export function loadSettings(): DesktopSettings {
 }
 
 export function saveSettings(settings: DesktopSettings): void {
-  localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  if (!storageScope) return localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
+  localStorage.setItem(scoped(SETTINGS_KEY), JSON.stringify(settings));
+  localStorage.setItem(SETTINGS_KEY, JSON.stringify({ serverUrl: settings.serverUrl }));
 }
 
 export function getOrCreateDeviceId(): string {

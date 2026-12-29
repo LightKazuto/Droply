@@ -42,7 +42,7 @@ export function buildAuthorizationPlan(
       'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
     );
     url.searchParams.set('access_type', offline ? 'offline' : 'online');
-    url.searchParams.set('prompt', 'consent');
+    url.searchParams.set('prompt', 'consent select_account');
     url.searchParams.set('state', providerState);
     url.searchParams.set('code_challenge', codeChallenge);
     url.searchParams.set('code_challenge_method', 'S256');
