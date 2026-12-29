@@ -33,6 +33,7 @@ export const FirstCommentStatusSchema = z.enum([
   'none',
   'pending',
   'scheduled',
+  'needs_confirmation',
   'posted',
   'failed',
   'manual_required',

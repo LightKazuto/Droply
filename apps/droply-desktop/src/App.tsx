@@ -1,6 +1,6 @@
 import { PlatformMetadataUnionSchema } from '@droply/shared';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { LicenseRecord, Platform } from '@droply/contracts';
+import type { LicenseRecord, Platform, PostRecord } from '@droply/contracts';
 import type {
   CopyTemplatePro,
   HashtagPool,
@@ -35,6 +35,7 @@ import { getRuntimeBadgeLabel, getRuntimeInfo } from './lib/platform';
 import { UploadOrchestrator } from './lib/uploadEngine/orchestrator';
 import { MockDryRunAdapter } from './lib/uploadEngine/adapters/mockDryRun';
 import { createBatchRecords } from './lib/batchRecords';
+import { cancelServerTarget, deleteServerTarget, listServerTargets, runServerTarget, scheduleServerTarget, submitSchedule } from './lib/queueClient';
 import type { DryRunScenario } from './lib/uploadEngine/adapter';
 
 export function App() {
@@ -145,52 +146,120 @@ export function App() {
     }
   };
 
-  // Jadwal simulasi hanya berjalan selama aplikasi terbuka. Yang terlewat dijalankan saat dibuka lagi.
-  const scheduleRef = useRef({ targets: db.postTargets, run: executeOrchestratorTarget });
-  scheduleRef.current = { targets: db.postTargets, run: executeOrchestratorTarget };
-  useEffect(() => {
-    const timer = window.setInterval(() => {
-      const { targets, run } = scheduleRef.current;
-      for (const target of targets) {
-        if (target.status === 'scheduled' && (target.scheduledAt ?? 0) <= Date.now()) void run(target);
-      }
-    }, 1000);
-    return () => window.clearInterval(timer);
+  // Jadwal dipegang droply-server; di sini hanya menyalin statusnya.
+  const serverRef = useRef({ targets: db.postTargets, url: settings.serverUrl });
+  serverRef.current = { targets: db.postTargets, url: settings.serverUrl };
+  const [queueOffline, setQueueOffline] = useState(false);
+  const syncServerTargets = useCallback(async () => {
+    const { targets, url } = serverRef.current;
+    const pending = new Set(targets.filter((t) => t.serverJob && t.status !== 'succeeded').map((t) => t.id));
+    if (!pending.size) return setQueueOffline(false);
+    try {
+      const remote = new Map((await listServerTargets(url)).map((t) => [t.id, t]));
+      setQueueOffline(false);
+      setDb((prev) => ({
+        ...prev,
+        postTargets: prev.postTargets.map((t) => {
+          if (!t.serverJob || !pending.has(t.id)) return t;
+          const next = remote.get(t.id);
+          if (!next) {
+            return { ...t, serverJob: false, status: 'failed', lastErrorCode: 'QUEUE_NOT_FOUND',
+              lastErrorMessage: 'Jadwal tidak ditemukan di server.', updatedAt: Date.now() };
+          }
+          const scheduledAt = next.status === 'draft' ? undefined : next.scheduledAt;
+          if (next.status === t.status && next.progress === t.progress && scheduledAt === t.scheduledAt) return t;
+          const done = next.status === 'succeeded';
+          return { ...t, status: next.status, progress: next.progress, scheduledAt,
+            bytesUploaded: Math.round((t.totalBytes ?? 0) * next.progress / 100),
+            attempts: done ? 1 : t.attempts, completedAt: done ? Date.now() : null, updatedAt: Date.now() };
+        })
+      }));
+    } catch {
+      setQueueOffline(true);
+    }
   }, []);
+  useEffect(() => {
+    void syncServerTargets();
+    const timer = window.setInterval(() => void syncServerTargets(), 2000);
+    return () => window.clearInterval(timer);
+  }, [syncServerTargets]);
 
   const handleRunScheduledNow = (targetId: string) => {
-    const existing = db.postTargets.find((t) => t.id === targetId);
-    if (existing?.status === 'scheduled') void executeOrchestratorTarget(existing);
+    runServerTarget(settings.serverUrl, targetId).then(syncServerTargets)
+      .catch((err: Error) => showToast(err.message));
   };
 
   const handleCancelSchedule = (targetId: string) => {
-    setDb((prev) => ({
-      ...prev,
-      postTargets: prev.postTargets.map((t) => t.id === targetId && t.status === 'scheduled'
-        ? { ...t, status: 'draft', scheduledAt: undefined, updatedAt: Date.now() } : t)
-    }));
+    cancelServerTarget(settings.serverUrl, targetId).then(() => {
+      setDb((prev) => ({
+        ...prev,
+        postTargets: prev.postTargets.map((t) => t.id === targetId
+          ? { ...t, status: 'draft', scheduledAt: undefined, progress: 0, bytesUploaded: 0, updatedAt: Date.now() } : t)
+      }));
+    }).catch((err: Error) => showToast(err.message));
   };
 
-  const handleSaveDraft = (payload: ComposerProSubmitPayload) => {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+  const submittingRef = useRef(false);
+  // Mengirim post, target, dan videonya ke server. Mengembalikan false jika gagal atau sedang mengirim.
+  const sendToServer = async (
+    payload: ComposerProSubmitPayload, posts: PostRecord[], targets: DesktopPostTargetRecord[], draft = false
+  ) => {
+    if (submittingRef.current) return false;
+    submittingRef.current = true;
+    setIsSubmitting(true);
+    try {
+      // Urutan posts sama dengan urutan slot, jadi file bisa dipasangkan lewat indeks.
+      const videos = posts.map((post, i) => ({ postId: post.id, file: payload.files[payload.matrix.slots[i]!.id] }));
+      await submitSchedule(settings.serverUrl, posts, targets, videos, draft);
+      return true;
+    } catch (err) {
+      showToast((err as Error).message);
+      return false;
+    } finally {
+      submittingRef.current = false;
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleSaveDraft = async (payload: ComposerProSubmitPayload) => {
     const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'draft');
+    if (!(await sendToServer(payload, posts, targets, true))) return;
     setDb((prev) => ({
       ...prev,
       posts: [...posts, ...prev.posts],
-      postTargets: [...targets, ...prev.postTargets]
+      postTargets: [...targets.map((t) => ({ ...t, serverJob: true })), ...prev.postTargets]
     }));
-    showToast(`Draf tersimpan (${targets.length} target)!`);
+    setActiveTab('queue');
+    showToast(`Draf tersimpan di server (${targets.length} target).`);
   };
 
-  const handleSubmitBatch = (payload: ComposerProSubmitPayload) => {
+  const handleScheduleDraft = async (targetIds: string[], at: number) => {
+    try {
+      for (const id of targetIds) await scheduleServerTarget(settings.serverUrl, id, at);
+      showToast('Draf dijadwalkan (simulasi).');
+    } catch (err) {
+      showToast((err as Error).message);
+    }
+    // Perbarui dari server, termasuk jika hanya sebagian yang berhasil.
+    setDb((prev) => ({
+      ...prev,
+      postTargets: prev.postTargets.map((t) => targetIds.includes(t.id) ? { ...t, updatedAt: Date.now() } : t)
+    }));
+    await syncServerTargets();
+  };
+
+  const handleSubmitBatch = async (payload: ComposerProSubmitPayload) => {
     const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'queued', payload.schedule);
+    if (payload.schedule && !(await sendToServer(payload, posts, targets))) return;
     setDb((prev) => ({
       ...prev,
       posts: [...posts, ...prev.posts],
-      postTargets: [...targets, ...prev.postTargets]
+      postTargets: [...(payload.schedule ? targets.map((t) => ({ ...t, serverJob: true })) : targets), ...prev.postTargets]
     }));
     setActiveTab('queue');
     if (payload.schedule) {
-      showToast(`${targets.length} postingan dijadwalkan (simulasi).`);
+      showToast(`${targets.length} postingan dijadwalkan di server (simulasi).`);
       return;
     }
     showToast(`Simulasi dimulai untuk ${targets.length} target.`);
@@ -222,7 +291,14 @@ export function App() {
     void executeOrchestratorTarget(existing, 'normal');
   };
 
-  const handleDeletePost = (postId: string) => {
+  const handleDeletePost = async (postId: string) => {
+    const scheduled = db.postTargets.filter((t) => t.postId === postId && t.serverJob && t.status !== 'succeeded');
+    try {
+      for (const t of scheduled) await deleteServerTarget(settings.serverUrl, t.id);
+    } catch (err) {
+      showToast((err as Error).message);
+      return;
+    }
     const ids = new Set(db.postTargets.filter((t) => t.postId === postId).map((t) => t.id));
     if (Array.from(ids).some((id) => abortControllersRef.current.has(id))) return;
     setDb((prev) => ({
@@ -401,7 +477,8 @@ export function App() {
               initialTemplate={initialTemplate}
               onClearInitialTemplate={() => setInitialTemplate(null)}
               onSaveDraft={handleSaveDraft}
-              onSubmitBatch={handleSubmitBatch}
+              onSubmitBatch={(payload) => void handleSubmitBatch(payload)}
+              isSubmitting={isSubmitting}
               onGoToAccounts={() => setActiveTab('accounts')}
               onGoToVault={() => setActiveTab('vault')}
               onChangePreferredAiModel={(model) =>
@@ -421,6 +498,8 @@ export function App() {
               onResumeTarget={handleResumeTarget}
               onRunScheduledNow={handleRunScheduledNow}
               onCancelSchedule={handleCancelSchedule}
+              onScheduleDraft={handleScheduleDraft}
+              queueOffline={queueOffline}
               onRetryAllFailed={handleRetryAllFailed}
               onDeletePost={handleDeletePost}
               onGoToComposer={() => setActiveTab('composer')}

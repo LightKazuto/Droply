@@ -55,6 +55,7 @@ import { PlatformIcon, platformBadgeClasses } from './PlatformIcon';
 
 export interface BatchMediaItem extends MatrixMedia {
   previewUrl: string;
+  file: File;
 }
 
 export interface ComposerProSubmitPayload {
@@ -63,6 +64,8 @@ export interface ComposerProSubmitPayload {
   globalCaption: string;
   dryRunScenario: DryRunScenario;
   schedule?: { at: number; gapMs: number };
+  /** File video per id slot, dikirim ke server saat dijadwalkan. */
+  files: Record<string, File>;
 }
 
 interface ComposerProViewProps {
@@ -82,6 +85,7 @@ interface ComposerProViewProps {
   onClearInitialTemplate?: () => void;
   onSaveDraft: (payload: ComposerProSubmitPayload) => void;
   onSubmitBatch: (payload: ComposerProSubmitPayload) => void;
+  isSubmitting: boolean;
   onGoToAccounts: () => void;
   onGoToVault: () => void;
   onChangePreferredAiModel?: (model: string) => void;
@@ -132,6 +136,7 @@ export function ComposerProView({
   onClearInitialTemplate,
   onSaveDraft,
   onSubmitBatch,
+  isSubmitting,
   onGoToAccounts,
   onGoToVault,
   onChangePreferredAiModel
@@ -325,7 +330,7 @@ export function ComposerProView({
             return;
           }
           previewUrls.current.add(res.previewUrl);
-          added.push({ id: generateId('media'), previewUrl: res.previewUrl, metadata: res.metadata, coverOffsetMs: 0 });
+          added.push({ id: generateId('media'), previewUrl: res.previewUrl, file: picked, metadata: res.metadata, coverOffsetMs: 0 });
         } catch {
           if (controller.signal.aborted) return;
           failed.push(picked.name);
@@ -451,6 +456,7 @@ export function ComposerProView({
     }
     action({
       matrix, copyStrategy, globalCaption, dryRunScenario,
+      files: Object.fromEntries(mediaItems.map((media) => [media.id, media.file])),
       ...(scheduleLater && scheduleValid && { schedule: { at: scheduleTime, gapMs: gapMinutes * 60_000 } })
     });
   };
@@ -468,7 +474,7 @@ export function ComposerProView({
   const hasBlockers = !matrix || matrix.hasBlockers;
   const scheduleTime = Date.parse(scheduleAt);
   const scheduleValid = scheduleTime > Date.now();
-  const canLaunch = selectedAccounts.length > 0 && !hasBlockers && !isProbing && (!scheduleLater || scheduleValid);
+  const canLaunch = !isSubmitting && selectedAccounts.length > 0 && !hasBlockers && !isProbing && (!scheduleLater || scheduleValid);
   const formatTime = (time: number) => new Date(time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
   const maxSim = matrix?.maxSimilarity ?? 0;
   const activeSlot = getMediaSlots(activeMedia ? [activeMedia] : [], varJudul)[0];
@@ -1447,7 +1453,7 @@ export function ComposerProView({
                     </label>
                   </div>
                   {!scheduleValid && <p className="text-xs text-amber-800 dark:text-amber-200">Pilih tanggal dan jam yang belum lewat.</p>}
-                  <p className="text-xs text-muted">Masih simulasi. Aplikasi harus tetap terbuka; jadwal yang terlewat dijalankan saat dibuka lagi.</p>
+                  <p className="text-xs text-muted">Masih simulasi. Jadwal dijalankan droply-server, jadi tab boleh ditutup asalkan server tetap menyala.</p>
                 </div>
               )}
             {/* Action Buttons */}
@@ -1459,13 +1465,13 @@ export function ComposerProView({
                 className="w-full py-2.5 rounded-xl text-xs font-bold droply-glow-btn text-white disabled:opacity-40 flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <FlaskConical className="w-4 h-4" />
-                {scheduleLater ? 'Jadwalkan Simulasi' : 'Tes Simulasi (Dry-Run)'}: {matrix?.targets.length ?? 0} postingan
+                {isSubmitting ? 'Mengirim ke server…' : scheduleLater ? 'Jadwalkan Simulasi' : 'Tes Simulasi (Dry-Run)'}: {matrix?.targets.length ?? 0} postingan
               </button>
 
               <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={!matrix || isProbing}
+                  disabled={!matrix || isProbing || isSubmitting}
                    onClick={() => submit(onSaveDraft)}
                   className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >

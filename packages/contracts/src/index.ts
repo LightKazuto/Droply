@@ -9,6 +9,7 @@ export type AccountStatus = 'connected' | 'reauth_required' | 'disconnected';
 export type TargetStatus =
   | 'draft'
   | 'scheduled'
+  | 'needs_confirmation'
   | 'queued'
   | 'uploading'
   | 'processing'

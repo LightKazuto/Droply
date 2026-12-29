@@ -33,6 +33,8 @@ export interface DesktopPostTargetRecord extends PostTargetRecord {
   accountHandle?: string;
   /** Jam mulai untuk status 'scheduled'. */
   scheduledAt?: number;
+  /** true jika jadwal dipegang droply-server, bukan browser. */
+  serverJob?: boolean;
   accountDisplayName?: string;
   overrideMode?: OverrideMode;
   resolvedTitle?: string;
@@ -406,7 +408,10 @@ function getDefaultSnapshot(): LocalDatabaseSnapshot {
 
 /** An interrupted simulation must not show as running after a reload. */
 export function recoverInterruptedTargets(targets: DesktopPostTargetRecord[]): DesktopPostTargetRecord[] {
-  return targets.map((target) => ['queued', 'uploading', 'processing'].includes(target.status)
+  return targets.map((target) => target.serverJob ? target
+    // Jadwal lokal versi lama tidak punya pelaksana lagi, jadikan draf.
+    : target.status === 'scheduled' ? { ...target, status: 'draft', scheduledAt: undefined }
+    : ['queued', 'uploading', 'processing'].includes(target.status)
     ? { ...target, status: target.publishMode === 'DRY_RUN' ? 'cancelled' : 'failed',
         lastErrorCode: target.publishMode === 'DRY_RUN' ? null : 'LIVE_STATUS_UNKNOWN',
         lastErrorMessage: target.publishMode === 'DRY_RUN' ? null : 'Status publikasi sebelumnya tidak diketahui. Periksa platform secara manual.' }
