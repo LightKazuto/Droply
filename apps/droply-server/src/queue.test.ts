@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
+import { Auth, createSessionRoutes } from './auth.js';
 import { createMediaStore, type MediaStore } from './media.js';
 import { YouTubeAccount } from './youtubeAccount.js';
 import { PilotError } from './youtubePilot.js';
@@ -167,6 +168,43 @@ test('refresh token YouTube disimpan terenkripsi', async () => {
   await assert.rejects(account.upload({ file: new Blob(), title: 't', description: '', madeForKids: false, channelId: 'UC-lain' }), /tidak terhubung/);
   await account.disconnect();
   assert.equal(await account.channel(), null);
+});
+
+test('login: data lama diklaim akun pertama, pengguna lain tidak bisa melihat atau mengubah', async () => {
+  const dir = tempDir();
+  const db = memoryDb();
+  const queue = await ScheduleQueue.open(db, createMediaStore(dir));
+  await queue.add({ ...job(Date.now() + 60_000), draft: true }, new Map());
+  const auth = await Auth.open(db, true, (owner) => queue.claim(owner));
+  const routes = createQueueRoutes(queue, [ORIGIN], async (header) => (await auth.user(header))?.id ?? null);
+  const session = createSessionRoutes(auth);
+  const send = (url: string, body: unknown) => session.request(url, { method: 'POST', body: JSON.stringify(body) });
+
+  assert.equal((await send('/register', { username: 'a', password: 'pendek' })).status, 400);
+  const first = await (await send('/register', { username: 'Ilham', password: 'sandi-rahasia' })).json() as { token: string };
+  const second = await (await send('/register', { username: 'budi', password: 'sandi-rahasia' })).json() as { token: string };
+  assert.equal((await send('/register', { username: 'budi', password: 'sandi-rahasia' })).status, 409);
+  assert.equal((await send('/login', { username: 'ilham', password: 'salah-sandi' })).status, 401);
+  assert.equal((await send('/login', { username: 'ilham', password: 'sandi-rahasia' })).status, 200);
+
+  const as = (token?: string) => ({ Origin: ORIGIN, ...(token && { Authorization: `Bearer ${token}` }) });
+  const targets = async (token: string) => ((await (await routes.request('/targets', { headers: as(token) })).json()) as { targets: unknown[] }).targets.length;
+  assert.equal((await routes.request('/targets', { headers: as() })).status, 401);
+  assert.equal((await routes.request('/targets', { headers: as('token-palsu') })).status, 401);
+  assert.equal(await targets(first.token), 2);
+  assert.equal(await targets(second.token), 0);
+  for (const action of ['run', 'cancel', 'delete'])
+    assert.equal((await routes.request(`/targets/tgt_1/${action}`, { method: 'POST', headers: as(second.token) })).status, 404);
+
+  await auth.logout(`Bearer ${first.token}`);
+  assert.equal((await routes.request('/targets', { headers: as(first.token) })).status, 401);
+
+  const closed = await Auth.open(db, false);
+  await assert.rejects(closed.register({ username: 'cici', password: 'sandi-rahasia' }), /ditutup/);
+  for (let i = 0; i < 8; i++) await assert.rejects(closed.login({ username: 'budi', password: 'salah-sandi' }), /salah/);
+  await assert.rejects(closed.login({ username: 'budi', password: 'sandi-rahasia' }), /Terlalu banyak/);
+  await queue.close();
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('video yang gagal dihapus dicoba lagi saat server dibuka', async () => {

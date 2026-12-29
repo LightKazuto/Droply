@@ -12,6 +12,8 @@ import {
   type ComposerProSubmitPayload
 } from './components/ComposerProView';
 import { AccountsView } from './components/AccountsView';
+import { LoginScreen } from './components/LoginScreen';
+import { getSession, getSessionStatus, signOut, type SessionStatus } from './lib/session';
 import { YouTubePilotPanel } from './components/YouTubePilotPanel';
 import { getLocalPilotUrl, YOUTUBE_CALLBACK, getSavedChannel } from './lib/youtubePilot';
 import { MentionVaultView } from './components/MentionVaultView';
@@ -70,6 +72,19 @@ export function App() {
   // Dibaca ulang saat tab berpindah, atau setelah channel dihubungkan/diputus di tab Akun.
   const [channelVersion, setChannelVersion] = useState(0);
   const refreshChannel = useCallback(() => setChannelVersion((v) => v + 1), []);
+
+  const [session, setSession] = useState<SessionStatus | null | undefined>(undefined);
+  const [sessionVersion, setSessionVersion] = useState(0);
+  const refreshSession = useCallback(() => {
+    setSessionVersion((v) => v + 1);
+    refreshChannel();
+  }, [refreshChannel]);
+  useEffect(() => {
+    let current = true;
+    setSession(undefined);
+    void getSessionStatus(settings.serverUrl).then((next) => { if (current) setSession(next); });
+    return () => { current = false; };
+  }, [settings.serverUrl, sessionVersion]);
   useEffect(() => {
     if (!pilotUrl) return setYoutubeChannel(null);
     let current = true;
@@ -83,8 +98,13 @@ export function App() {
             ? prev : { ...prev, accounts };
         });
       })
-      // Server mati: akun asli dibiarkan di daftar, tetapi tidak bisa dipakai.
-      .catch(() => { if (current) setYoutubeChannel(null); });
+      // Server mati: akun asli dibiarkan di daftar, tetapi tidak bisa dipakai. Belum login: disembunyikan.
+      .catch(() => {
+        if (!current) return;
+        setYoutubeChannel(null);
+        if (!getSession(pilotUrl)) setDb((prev) => prev.accounts.some((a) => a.live)
+          ? { ...prev, accounts: withLiveYouTube(prev.accounts, null) } : prev);
+      });
     return () => { current = false; };
   }, [pilotUrl, activeTab, channelVersion]);
 
@@ -175,7 +195,9 @@ export function App() {
   const [queueOffline, setQueueOffline] = useState(false);
   const syncServerTargets = useCallback(async () => {
     const { targets, url } = serverRef.current;
-    const pending = new Set(targets.filter((t) => t.serverJob && t.status !== 'succeeded').map((t) => t.id));
+    const userId = getSession(url)?.userId;
+    const pending = new Set(targets.filter((t) => t.serverJob && t.status !== 'succeeded'
+      && (!t.serverOwner || t.serverOwner === userId)).map((t) => t.id));
     if (!pending.size) return setQueueOffline(false);
     try {
       const remote = new Map((await listServerTargets(url)).map((t) => [t.id, t]));
@@ -269,10 +291,11 @@ export function App() {
     const posts = records.posts;
     const targets = markLive(payload, records.targets);
     if (!(await sendToServer(payload, posts, targets, true))) return;
+    const serverOwner = getSession(settings.serverUrl)?.userId;
     setDb((prev) => ({
       ...prev,
       posts: [...posts, ...prev.posts],
-      postTargets: [...targets.map((t) => ({ ...t, serverJob: true })), ...prev.postTargets]
+      postTargets: [...targets.map((t) => ({ ...t, serverJob: true, serverOwner })), ...prev.postTargets]
     }));
     setComposerKey((k) => k + 1);
     setActiveTab('queue');
@@ -308,7 +331,7 @@ export function App() {
     setDb((prev) => ({
       ...prev,
       posts: [...posts, ...prev.posts],
-      postTargets: [...targets, ...prev.postTargets]
+      postTargets: [...targets.map((t) => t.serverJob ? { ...t, serverOwner: getSession(settings.serverUrl)?.userId } : t), ...prev.postTargets]
     }));
     // Sudah terkirim: kosongkan form supaya video yang sama tidak terkirim dua kali.
     setComposerKey((k) => k + 1);
@@ -501,6 +524,17 @@ export function App() {
     [db.accounts]
   );
 
+  if (!session?.user) {
+    return (
+      <LoginScreen
+        serverUrl={settings.serverUrl}
+        status={session}
+        onServerUrl={(serverUrl) => setSettings((prev) => ({ ...prev, serverUrl }))}
+        onChanged={refreshSession}
+      />
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col md:flex-row bg-field text-body">
       <Sidebar
@@ -584,7 +618,13 @@ export function App() {
 
           {activeTab === 'accounts' && (
             <AccountsView
-              connection={pilotUrl && <YouTubePilotPanel key={pilotUrl} serverUrl={pilotUrl} onChanged={refreshChannel} />}
+              connection={<>
+                <section className="droply-card p-5 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
+                  <span>Masuk sebagai <strong className="text-strong">{session.user.username}</strong></span>
+                  <button type="button" onClick={() => void signOut(settings.serverUrl).then(refreshSession)} className="rounded-lg border border-tint/15 px-3 py-1.5 text-xs font-semibold text-body hover:bg-tint/[0.08] cursor-pointer">Keluar</button>
+                </section>
+                {pilotUrl && <YouTubePilotPanel key={`${pilotUrl}:${channelVersion}`} serverUrl={pilotUrl} onChanged={refreshChannel} />}
+              </>}
               workspaces={db.workspaces}
               accounts={db.accounts}
               onCreateWorkspace={handleCreateWorkspace}

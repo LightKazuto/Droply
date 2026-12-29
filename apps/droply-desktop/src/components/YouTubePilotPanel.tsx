@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createServerClient } from '../lib/serverClient';
+import { getSession } from '../lib/session';
 import { disconnectSavedChannel, finishPilotLogin, getSavedChannel, startPilotLogin, type YouTubeChannel } from '../lib/youtubePilot';
 
 interface Props {
@@ -78,7 +79,7 @@ export function YouTubePilotPanel({ serverUrl, onChanged }: Props) {
               ? <>Terhubung ke <strong className="text-strong">{channel.name}</strong> {channel.handle}. Pilih akun ini di Buat postingan untuk upload asli.</>
               : ready === false
                 ? 'Jalankan droply-server dengan uji YouTube aktif dan kredensial Google.'
-                : 'Hubungkan channel untuk upload asli. Privasinya dipilih saat membuat postingan.'}
+                : !getSession(serverUrl) ? 'Masuk ke akun Droply dulu untuk menghubungkan channel.' : 'Hubungkan channel untuk upload asli. Privasinya dipilih saat membuat postingan.'}
           </p>
         </div>
         {channel ? (
@@ -90,7 +91,7 @@ export function YouTubePilotPanel({ serverUrl, onChanged }: Props) {
             </div>
           ) : <button type="button" onClick={() => setConfirming(true)} className={outline}>Putuskan</button>
         ) : (
-          ready && <button type="button" disabled={busy} className="droply-glow-btn rounded-lg px-4 py-2 text-sm font-semibold text-white cursor-pointer" onClick={() => void handleConnect()}>Hubungkan YouTube</button>
+          ready && getSession(serverUrl) && <button type="button" disabled={busy} className="droply-glow-btn rounded-lg px-4 py-2 text-sm font-semibold text-white cursor-pointer" onClick={() => void handleConnect()}>Hubungkan YouTube</button>
         )}
       </div>
       {message && <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">{message}</p>}

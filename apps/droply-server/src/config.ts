@@ -10,6 +10,7 @@ export interface ServerConfig {
   scheduleQueue: boolean;
   databaseUrl: string;
   cloudinaryUrl: string;
+  allowRegistration: boolean;
   tokenEncryptionKey: Buffer;
   licenseSigningSecret: string;
   dataFilePath: string;
@@ -81,6 +82,7 @@ export function loadConfig(): ServerConfig {
     scheduleQueue: !isProd && process.env.DROPLY_ENABLE_QUEUE !== 'false',
     databaseUrl: process.env.DATABASE_URL?.trim() ?? '',
     cloudinaryUrl: process.env.CLOUDINARY_URL?.trim() ?? '',
+    allowRegistration: process.env.DROPLY_ALLOW_REGISTRATION === 'true',
     tokenEncryptionKey: parseEncryptionKey(process.env.TOKEN_ENCRYPTION_KEY, isProd),
     licenseSigningSecret: signingSecret ?? 'droply-dev-license-signing-secret-do-not-use-in-prod',
     dataFilePath: process.env.DATA_FILE_PATH ?? './data/droply-server.json',

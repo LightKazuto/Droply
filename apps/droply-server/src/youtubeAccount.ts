@@ -1,6 +1,6 @@
 /**
- * Satu channel YouTube tersimpan di database, supaya server bisa upload saat aplikasi ditutup.
- * Refresh token disimpan terenkripsi. Belum ada login pengguna, jadi hanya untuk pemakaian sendiri.
+ * Satu channel YouTube per pengguna tersimpan di database, supaya server bisa upload saat aplikasi ditutup.
+ * Refresh token disimpan terenkripsi.
  */
 import crypto from "node:crypto";
 import fs from "node:fs";
@@ -43,31 +43,38 @@ export class YouTubeAccount {
     return new YouTubeAccount(db, config, key);
   }
 
-  async save(bundle: OAuthTokenBundle): Promise<void> {
+  /** Channel dari sebelum ada login menjadi milik akun pertama. */
+  async claim(owner: string): Promise<void> {
+    await this.db.query("UPDATE youtube_account SET id = $1 WHERE id = 'default'", [owner]);
+  }
+
+  async save(bundle: OAuthTokenBundle, owner = "default"): Promise<void> {
     if (!bundle.refreshToken)
       throw new PilotError("PILOT_NO_REFRESH", "Google tidak memberi izin jangka panjang. Hubungkan ulang akun.");
     await this.db.query(
-      `INSERT INTO youtube_account (id, channel_id, name, handle, token) VALUES ('default', $1, $2, $3, $4)
+      `INSERT INTO youtube_account (id, channel_id, name, handle, token) VALUES ($5, $1, $2, $3, $4)
        ON CONFLICT (id) DO UPDATE SET channel_id = $1, name = $2, handle = $3, token = $4`,
-      [bundle.providerUserId, bundle.displayName, bundle.handle, encryptJson(bundle.refreshToken, this.key, AAD)],
+      [bundle.providerUserId, bundle.displayName, bundle.handle, encryptJson(bundle.refreshToken, this.key, AAD), owner],
     );
   }
 
-  async channel(): Promise<Channel | null> {
+  async channel(owner = "default"): Promise<Channel | null> {
     const { rows } = await this.db.query<Channel>(
-      "SELECT channel_id AS id, name, handle FROM youtube_account WHERE id = 'default'",
+      "SELECT channel_id AS id, name, handle FROM youtube_account WHERE id = $1",
+      [owner],
     );
     return rows[0] ?? null;
   }
 
-  async disconnect(): Promise<void> {
-    await this.db.query("DELETE FROM youtube_account");
+  async disconnect(owner = "default"): Promise<void> {
+    await this.db.query("DELETE FROM youtube_account WHERE id = $1", [owner]);
   }
 
   /** Upload ke channel tersimpan. Privasi default Private. */
-  async upload(input: { file: Blob; title: string; description: string; madeForKids: boolean; channelId: string; privacy?: "private" | "unlisted" | "public" }) {
+  async upload(input: { file: Blob; title: string; description: string; madeForKids: boolean; channelId: string; privacy?: "private" | "unlisted" | "public"; owner?: string }) {
     const { rows } = await this.db.query<{ token: string; channelId: string }>(
-      `SELECT token, channel_id AS "channelId" FROM youtube_account WHERE id = 'default'`,
+      `SELECT token, channel_id AS "channelId" FROM youtube_account WHERE id = $1`,
+      [input.owner || "default"],
     );
     // Jadwal dibuat untuk channel tertentu; jangan diam-diam pindah ke channel lain.
     if (!rows[0] || rows[0].channelId !== input.channelId)

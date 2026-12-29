@@ -76,6 +76,7 @@ export interface QueueTarget {
 export type Publisher = (input: {
   file: Blob; title: string; description: string; madeForKids: boolean; channelId: string;
   privacy?: "private" | "unlisted" | "public";
+  owner: string;
 }) => Promise<{ videoId: string; privacy?: string }>;
 
 const UNKNOWN_UPLOAD = "Status upload belum pasti. Periksa YouTube Studio sebelum menjalankan lagi.";
@@ -134,7 +135,7 @@ export function openDatabase(connectionString: string): Database {
 
 export class ScheduleQueue {
   // Cache supaya database (Neon) bisa tidur saat tidak ada pekerjaan.
-  private cache: QueueTarget[] | null = null;
+  private cache: Array<QueueTarget & { owner: string }> | null = null;
   private nextWorkAt = 0;
   private ticking = false;
   /** Upload sungguhan yang sedang berjalan. */
@@ -158,6 +159,7 @@ export class ScheduleQueue {
       id TEXT PRIMARY KEY, post_id TEXT NOT NULL, platform TEXT NOT NULL, status TEXT NOT NULL,
       scheduled_at BIGINT NOT NULL, progress INTEGER NOT NULL DEFAULT 0, payload JSONB NOT NULL
     )`);
+    await db.query("ALTER TABLE queue_targets ADD COLUMN IF NOT EXISTS owner TEXT NOT NULL DEFAULT ''");
     // Proses yang terpotong saat server mati hasilnya tidak diketahui, jadi jangan diulang otomatis.
     await db.query(
       `UPDATE queue_targets SET payload = payload || jsonb_build_object('error', $1::text)
@@ -187,7 +189,13 @@ export class ScheduleQueue {
     return rows.length > 0;
   }
 
-  async add(job: QueueJob, videos: Map<string, Blob>): Promise<void> {
+  /** Data dari sebelum ada login menjadi milik akun pertama. */
+  async claim(owner: string): Promise<void> {
+    await this.db.query("UPDATE queue_targets SET owner = $1 WHERE owner = ''", [owner]);
+    this.changed();
+  }
+
+  async add(job: QueueJob, videos: Map<string, Blob>, owner = ""): Promise<void> {
     const files = new Map<string, string>();
     try {
       for (const [postId, video] of videos) files.set(postId, await this.media.save(video));
@@ -199,8 +207,8 @@ export class ScheduleQueue {
           );
         for (const t of job.targets)
           await tx.query(
-            "INSERT INTO queue_targets (id, post_id, platform, status, scheduled_at, payload) VALUES ($1, $2, $3, $4, $5, $6)",
-            [t.id, t.postId, t.platform, job.draft ? "draft" : "scheduled", t.scheduledAt, JSON.stringify(t)],
+            "INSERT INTO queue_targets (id, post_id, platform, status, scheduled_at, payload, owner) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+            [t.id, t.postId, t.platform, job.draft ? "draft" : "scheduled", t.scheduledAt, JSON.stringify(t), owner],
           );
       });
       this.changed();
@@ -210,63 +218,67 @@ export class ScheduleQueue {
     }
   }
 
-  async list(): Promise<QueueTarget[]> {
-    if (this.cache) return this.cache;
-    const { rows } = await this.db.query<QueueTarget>(
-      `SELECT id, status, scheduled_at AS "scheduledAt", progress, payload->>'error' AS error, payload->>'videoId' AS "videoId", payload->>'privacy' AS privacy
+  /** `owner` kosong (undefined) berarti semua, dipakai tanpa login (test). */
+  async list(owner?: string): Promise<QueueTarget[]> {
+    const mine = (rows: Array<QueueTarget & { owner: string }>) =>
+      rows.filter((r) => owner === undefined || r.owner === owner).map(({ owner: _owner, ...rest }) => rest);
+    if (this.cache) return mine(this.cache);
+    const { rows } = await this.db.query<QueueTarget & { owner: string }>(
+      `SELECT id, owner, status, scheduled_at AS "scheduledAt", progress, payload->>'error' AS error, payload->>'videoId' AS "videoId", payload->>'privacy' AS privacy
        FROM queue_targets ORDER BY scheduled_at`,
     );
     // BIGINT dikembalikan sebagai string oleh driver pg.
     this.cache = rows.map((r) => ({ ...r, scheduledAt: Number(r.scheduledAt) }));
-    return this.cache;
+    return mine(this.cache);
   }
 
-  async runNow(id: string, now = Date.now()): Promise<"ok" | "missing" | "busy"> {
+  async runNow(id: string, now = Date.now(), owner?: string): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query(
-      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1, payload = payload - 'error' WHERE id = $2 AND status IN ('scheduled', 'needs_confirmation', 'failed') RETURNING id",
-      [now, id],
+      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1, payload = payload - 'error' WHERE id = $2 AND ($3::text IS NULL OR owner = $3) AND status IN ('scheduled', 'needs_confirmation', 'failed') RETURNING id",
+      [now, id, owner ?? null],
     );
-    if (!rows.length) return this.refusal(id);
+    if (!rows.length) return this.refusal(id, owner);
     this.changed();
     return "ok";
   }
 
   /** Menjadwalkan draf, atau mengganti jam jadwal yang belum jalan. */
-  async schedule(id: string, at: number): Promise<"ok" | "missing" | "busy"> {
+  async schedule(id: string, at: number, owner?: string): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query(
-      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1, payload = payload - 'error' WHERE id = $2 AND status IN ('draft', 'scheduled', 'needs_confirmation', 'failed') RETURNING id",
-      [at, id],
+      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1, payload = payload - 'error' WHERE id = $2 AND ($3::text IS NULL OR owner = $3) AND status IN ('draft', 'scheduled', 'needs_confirmation', 'failed') RETURNING id",
+      [at, id, owner ?? null],
     );
-    if (!rows.length) return this.refusal(id);
+    if (!rows.length) return this.refusal(id, owner);
     this.changed();
     return "ok";
   }
 
   /** Batal jadwal: kembali jadi draf, video tetap disimpan. */
-  async unschedule(id: string): Promise<"ok" | "missing" | "busy"> {
+  async unschedule(id: string, owner?: string): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query(
-      "UPDATE queue_targets SET status = 'draft', payload = payload - 'error' WHERE id = $1 AND status IN ('draft', 'scheduled', 'needs_confirmation', 'failed') RETURNING id",
-      [id],
+      "UPDATE queue_targets SET status = 'draft', payload = payload - 'error' WHERE id = $1 AND ($2::text IS NULL OR owner = $2) AND status IN ('draft', 'scheduled', 'needs_confirmation', 'failed') RETURNING id",
+      [id, owner ?? null],
     );
-    if (!rows.length) return this.refusal(id);
+    if (!rows.length) return this.refusal(id, owner);
     this.changed();
     return "ok";
   }
 
   /** Hapus target. Video ikut dihapus setelah tidak ada target yang membutuhkannya. */
-  async remove(id: string): Promise<"ok" | "missing" | "busy"> {
+  async remove(id: string, owner?: string): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query<{ postId: string }>(
-      `DELETE FROM queue_targets WHERE id = $1 AND status <> 'processing' RETURNING post_id AS "postId"`,
-      [id],
+      `DELETE FROM queue_targets WHERE id = $1 AND ($2::text IS NULL OR owner = $2) AND status <> 'processing' RETURNING post_id AS "postId"`,
+      [id, owner ?? null],
     );
-    if (!rows[0]) return this.refusal(id);
+    if (!rows[0]) return this.refusal(id, owner);
     this.changed();
     await this.cleanup(rows[0].postId);
     return "ok";
   }
 
-  private async refusal(id: string): Promise<"missing" | "busy"> {
-    const { rows } = await this.db.query("SELECT id FROM queue_targets WHERE id = $1", [id]);
+  private async refusal(id: string, owner?: string): Promise<"missing" | "busy"> {
+    // Target milik orang lain dilaporkan "tidak ada".
+    const { rows } = await this.db.query("SELECT id FROM queue_targets WHERE id = $1 AND ($2::text IS NULL OR owner = $2)", [id, owner ?? null]);
     return rows.length ? "busy" : "missing";
   }
 
@@ -286,9 +298,9 @@ export class ScheduleQueue {
         "UPDATE queue_targets SET status = 'needs_confirmation' WHERE status = 'scheduled' AND scheduled_at < $1 RETURNING id",
         [now - LATE_LIMIT_MS],
       );
-      const started = await this.db.query<{ id: string; postId: string; payload: QueueJob["targets"][number] }>(
+      const started = await this.db.query<{ id: string; postId: string; owner: string; payload: QueueJob["targets"][number] }>(
         `UPDATE queue_targets SET status = 'processing', progress = 0 WHERE status = 'scheduled' AND scheduled_at <= $1
-         RETURNING id, post_id AS "postId", payload`,
+         RETURNING id, post_id AS "postId", owner, payload`,
         [now],
       );
       if (finished.rows.length || late.rows.length || started.rows.length) this.cache = null;
@@ -317,7 +329,7 @@ export class ScheduleQueue {
     }
   }
 
-  private async uploadLive(row: { id: string; postId: string; payload: QueueJob["targets"][number] }): Promise<void> {
+  private async uploadLive(row: { id: string; postId: string; owner: string; payload: QueueJob["targets"][number] }): Promise<void> {
     const { payload } = row;
     let status: QueueStatus = "succeeded";
     let extra: { videoId?: string; privacy?: string; error?: string };
@@ -343,6 +355,7 @@ export class ScheduleQueue {
         madeForKids: payload.live!.madeForKids,
         channelId: payload.live!.channelId,
         privacy: payload.live!.privacy,
+        owner: row.owner,
       });
       extra = { videoId: result.videoId, privacy: result.privacy };
     } catch (err) {
@@ -405,8 +418,10 @@ export class ScheduleQueue {
 export function createQueueRoutes(
   queue: ScheduleQueue,
   allowedOrigins: string[],
+  /** Mengembalikan id pengguna dari header Authorization. Tanpa ini tidak ada login (test). */
+  authenticate?: (authorization: string | undefined) => Promise<string | null>,
 ) {
-  const routes = new Hono();
+  const routes = new Hono<{ Variables: { owner: string | undefined } }>();
   const fail = (code: string, message: string) => ({
     code,
     message,
@@ -418,10 +433,15 @@ export function createQueueRoutes(
     if (!origin || !allowedOrigins.includes(origin))
       return c.json(fail("QUEUE_FORBIDDEN", "Origin tidak diizinkan."), 403);
     c.header("Cache-Control", "no-store");
+    if (authenticate) {
+      const owner = await authenticate(c.req.header("Authorization"));
+      if (!owner) return c.json(fail("AUTH_REQUIRED", "Masuk dulu di tab Akun."), 401);
+      c.set("owner", owner);
+    }
     await next();
   });
 
-  routes.get("/targets", async (c) => c.json({ targets: await queue.list() }));
+  routes.get("/targets", async (c) => c.json({ targets: await queue.list(c.get("owner")) }));
 
   routes.post(
     "/jobs",
@@ -475,12 +495,12 @@ export function createQueueRoutes(
           413,
         );
       try {
-        await queue.add(job, videos);
+        await queue.add(job, videos, c.get("owner"));
       } catch (err) {
         console.error("[droply-server] gagal menyimpan jadwal:", (err as Error).message);
         return c.json(fail("QUEUE_SAVE_FAILED", "Server gagal menyimpan video atau jadwal. Cek log droply-server."), 502);
       }
-      return c.json({ targets: await queue.list() }, 201);
+      return c.json({ targets: await queue.list(c.get("owner")) }, 201);
     },
   );
 
@@ -492,13 +512,13 @@ export function createQueueRoutes(
       const body = SCHEDULE_SCHEMA.safeParse(await c.req.json().catch(() => null));
       if (!body.success || body.data.scheduledAt < Date.now() - 60_000)
         return c.json(fail("QUEUE_BAD_TIME", "Pilih waktu yang belum lewat."), 400);
-      result = await queue.schedule(id, body.data.scheduledAt);
+      result = await queue.schedule(id, body.data.scheduledAt, c.get("owner"));
     } else if (action === "run") {
-      result = await queue.runNow(id);
+      result = await queue.runNow(id, Date.now(), c.get("owner"));
     } else if (action === "cancel") {
-      result = await queue.unschedule(id);
+      result = await queue.unschedule(id, c.get("owner"));
     } else {
-      result = await queue.remove(id);
+      result = await queue.remove(id, c.get("owner"));
     }
     if (result === "missing")
       return c.json(

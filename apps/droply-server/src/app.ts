@@ -31,6 +31,7 @@ import {
   ProviderConfigError,
   refreshProviderToken
 } from './providers.js';
+import type { Auth } from './auth.js';
 import type { ServerStore } from './store.js';
 import type { YouTubeAccount } from './youtubeAccount.js';
 
@@ -118,7 +119,7 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
   };
 }
 
-export function createApp(config: ServerConfig, store: ServerStore, youtube?: YouTubeAccount) {
+export function createApp(config: ServerConfig, store: ServerStore, youtube?: YouTubeAccount, auth?: Auth) {
   const app = new Hono();
   const pilot = new YouTubePilotSessions();
 
@@ -134,6 +135,10 @@ export function createApp(config: ServerConfig, store: ServerStore, youtube?: Yo
     })
   );
 
+  /** Id pengguna yang login; undefined jika server tanpa login (tanpa database). */
+  const ownerOf = async (authorization: string | undefined) => (auth ? (await auth.user(authorization))?.id ?? null : undefined);
+  const loginRequired = () => jsonError('AUTH_REQUIRED', 'Masuk dulu di tab Akun.');
+
   app.use('/auth/*', createRateLimiter(30, 60_000));
   app.use('/auth/*', bodyLimit({ maxSize: 16 * 1024 }));
   app.use('/pilot/*', async (c, next) => {
@@ -142,9 +147,15 @@ export function createApp(config: ServerConfig, store: ServerStore, youtube?: Yo
     await next();
   });
   // Channel tersimpan untuk upload dari jadwal (hanya ada jika antrean aktif).
-  app.get('/pilot/youtube/account', async (c) => c.json({ channel: (await youtube?.channel()) ?? null }));
+  app.get('/pilot/youtube/account', async (c) => {
+    const owner = await ownerOf(c.req.header('Authorization'));
+    if (owner === null) return c.json(loginRequired(), 401);
+    return c.json({ channel: (await youtube?.channel(owner)) ?? null });
+  });
   app.post('/pilot/youtube/account/disconnect', async (c) => {
-    await youtube?.disconnect();
+    const owner = await ownerOf(c.req.header('Authorization'));
+    if (owner === null) return c.json(loginRequired(), 401);
+    await youtube?.disconnect(owner);
     return c.json({ disconnected: true });
   });
   app.post('/pilot/youtube/disconnect', (c) => {
@@ -183,6 +194,15 @@ export function createApp(config: ServerConfig, store: ServerStore, youtube?: Yo
   });
   app.use('/license/*', createRateLimiter(30, 60_000));
   app.use('/ai/*', createRateLimiter(20, 60_000));
+  // Kuota AI memakai API key server, jadi hanya untuk pengguna yang login.
+  app.use('/ai/captions', async (c, next) => {
+    if ((await ownerOf(c.req.header('Authorization'))) === null) return c.json(loginRequired(), 401);
+    await next();
+  });
+  app.use('/ai/rewrite', async (c, next) => {
+    if ((await ownerOf(c.req.header('Authorization'))) === null) return c.json(loginRequired(), 401);
+    await next();
+  });
 
   app.onError((err, c) => {
     console.error('[droply-server] unhandled error:', err.message);
@@ -419,6 +439,9 @@ export function createApp(config: ServerConfig, store: ServerStore, youtube?: Yo
     if (record.webOrigin && pilotOrigin(config, c.req.header('Origin')) !== record.webOrigin) {
       return c.json(jsonError('PILOT_ORIGIN_MISMATCH', 'Sesi OAuth harus diselesaikan di origin asal.'), 403);
     }
+    // Channel disimpan untuk pengguna yang sedang login.
+    const owner = record.webOrigin && youtube ? await ownerOf(c.req.header('Authorization')) : undefined;
+    if (owner === null) return c.json(loginRequired(), 401);
     store.consumeHandoff(record.code);
     c.header('Cache-Control', 'no-store');
     const bundle = decryptJson<OAuthTokenBundle>(
@@ -429,7 +452,7 @@ export function createApp(config: ServerConfig, store: ServerStore, youtube?: Yo
     if (record.webOrigin) {
       try {
         const session = pilot.connect(bundle, record.webOrigin);
-        await youtube?.save(bundle);
+        await youtube?.save(bundle, owner);
         return c.json(session);
       }
       catch (err) {

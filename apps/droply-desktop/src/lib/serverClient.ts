@@ -10,6 +10,7 @@ import type {
   OAuthTokenBundle,
   Platform
 } from '@droply/contracts';
+import { authHeaders } from './session';
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = '';
@@ -133,7 +134,7 @@ export function createServerClient(baseUrl: string) {
     async generateAiCaptions(payload: AiCaptionRequest): Promise<AiCaptionResponse> {
       const res = await fetch(`${cleanBase}/ai/captions`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(cleanBase) },
         body: JSON.stringify(payload)
       });
       return parseResponse<AiCaptionResponse>(res);
@@ -142,7 +143,7 @@ export function createServerClient(baseUrl: string) {
     async rewriteAiCaption(payload: AiRewriteRequest): Promise<AiRewriteResponse> {
       const res = await fetch(`${cleanBase}/ai/rewrite`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...authHeaders(cleanBase) },
         body: JSON.stringify(payload)
       });
       return parseResponse<AiRewriteResponse>(res);

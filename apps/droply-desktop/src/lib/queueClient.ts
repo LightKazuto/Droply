@@ -1,5 +1,6 @@
 import type { PostRecord, TargetStatus } from '@droply/contracts';
 import type { DesktopPostTargetRecord } from './db';
+import { authHeaders } from './session';
 
 export interface ServerTarget {
   id: string;
@@ -14,7 +15,9 @@ export interface ServerTarget {
 async function call<T>(serverUrl: string, path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${serverUrl.replace(/\/$/, '')}/queue${path}`, init);
+    response = await fetch(`${serverUrl.replace(/\/$/, '')}/queue${path}`, {
+      ...init, headers: { ...authHeaders(serverUrl), ...init?.headers as Record<string, string> }
+    });
   } catch {
     throw new Error('Server Droply tidak bisa dihubungi. Jalankan droply-server dulu.');
   }

@@ -1,4 +1,5 @@
 import { createServerClient } from './serverClient';
+import { authHeaders } from './session';
 
 const pendingKey = 'droply_youtube_oauth_pending';
 export const YOUTUBE_CALLBACK = '/oauth/callback';
@@ -46,7 +47,7 @@ export async function finishPilotLogin(serverUrl: string): Promise<YouTubePilotS
     throw new Error('Koneksi YouTube dibatalkan atau sesi login sudah habis. Hubungkan kembali akun.');
   }
   return request<YouTubePilotSession>(`${serverUrl}/auth/youtube/exchange`, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: { 'Content-Type': 'application/json', ...authHeaders(serverUrl) },
     body: JSON.stringify({ handoffCode, state: pending.state, codeVerifier: pending.verifier })
   });
 }
@@ -60,10 +61,10 @@ async function request<T>(url: string, init: RequestInit): Promise<T> {
 
 /** Channel yang disimpan server untuk upload dari Buat postingan. */
 export async function getSavedChannel(serverUrl: string): Promise<YouTubeChannel | null> {
-  return (await request<{ channel: YouTubeChannel | null }>(`${serverUrl}/pilot/youtube/account`, {})).channel;
+  return (await request<{ channel: YouTubeChannel | null }>(`${serverUrl}/pilot/youtube/account`, { headers: authHeaders(serverUrl) })).channel;
 }
 
 export async function disconnectSavedChannel(serverUrl: string) {
-  await request(`${serverUrl}/pilot/youtube/account/disconnect`, { method: 'POST' });
+  await request(`${serverUrl}/pilot/youtube/account/disconnect`, { method: 'POST', headers: authHeaders(serverUrl) });
 }
 

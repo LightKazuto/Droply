@@ -30,3 +30,9 @@ Token provider dan sesi upload hanya ada di memori server. Browser menyimpan sta
 - [ ] Tentukan penyimpanan kredensial dan database native, serta recovery upload lintas restart.
 - [ ] Verifikasi syarat izin dan audit provider; Instagram (akun profesional + izin Meta) dan TikTok (Inbox Draft / audit Direct Post) masih simulasi.
 - [ ] Pasang proteksi branch `main`, wajibkan workflow Verify Droply dan review PR. Jangan mengaktifkan flag pilot di deployment produksi.
+
+## Login
+
+Antrean, draf, dan channel YouTube butuh akun Droply (perlu `DATABASE_URL`). Buat di tab **Akun**.
+Akun pertama mengambil semua data yang sudah ada, lalu pendaftaran tertutup.
+Untuk mengizinkan orang lain mendaftar, isi `DROPLY_ALLOW_REGISTRATION=true` lalu restart server.

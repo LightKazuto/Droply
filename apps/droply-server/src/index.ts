@@ -13,6 +13,7 @@ async function main() {
   let mediaName = '';
   let mountQueue: ((app: ReturnType<typeof createApp>) => void) | undefined;
   let youtube: Parameters<typeof createApp>[2];
+  let auth: Parameters<typeof createApp>[3];
   if (config.scheduleQueue && !config.databaseUrl) {
     console.warn('[droply-server] antrean jadwal tidak aktif: isi DATABASE_URL (PostgreSQL atau Neon) di apps/droply-server/.env');
   } else if (config.scheduleQueue) {
@@ -31,7 +32,16 @@ async function main() {
       const account = youtube;
       const queue = await ScheduleQueue.open(db, media, account && ((input) => account.upload(input)));
       mediaName = `, media=${media.name}`;
-      mountQueue = (app) => app.route('/queue', createQueueRoutes(queue, config.corsOrigins));
+      const { Auth, createSessionRoutes } = await import('./auth.js');
+      const users = await Auth.open(db, config.allowRegistration, async (owner) => {
+        await queue.claim(owner);
+        await account?.claim(owner);
+      });
+      auth = users;
+      mountQueue = (app) => {
+        app.route('/session', createSessionRoutes(users));
+        app.route('/queue', createQueueRoutes(queue, config.corsOrigins, async (header) => (await users.user(header))?.id ?? null));
+      };
       setInterval(() => {
         queue.tick().catch((err: Error) => console.error('[droply-server] queue error:', err.message));
       }, 1000);
@@ -41,10 +51,11 @@ async function main() {
     }
   }
 
-  const app = createApp(config, store, youtube);
+  const app = createApp(config, store, youtube, auth);
   mountQueue?.(app);
 
-  const hostname = config.youtubePilot || queueActive ? '127.0.0.1' : undefined;
+  // Di luar production server hanya menerima koneksi dari komputer ini.
+  const hostname = config.nodeEnv !== 'production' || config.youtubePilot || queueActive ? '127.0.0.1' : undefined;
   serve({ fetch: app.fetch, port: config.port, hostname }, (info) => {
     console.log(`[droply-server] listening on http://localhost:${info.port}`);
     console.log(`[droply-server] mode=${config.nodeEnv}, demoKeys=${config.demoLicenseKeys.length}, queue=${queueActive}${mediaName}`);

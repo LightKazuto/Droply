@@ -64,6 +64,13 @@ try {
   await send('Runtime.enable');
   await send('Network.enable');
   await send('Network.setBlockedURLs', { urls: ['https://*'] });
+  await send('Page.enable');
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `(() => {
+    const real = window.fetch;
+    window.fetch = (input, init) => String(input).endsWith('/session/status')
+      ? Promise.resolve(Response.json({ hasUsers: true, registrationOpen: false, user: { id: 'usr_smoke', username: 'smoke' } }))
+      : real(input, init);
+  })();` });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}` });
   await waitFor(() => evaluate(`Array.from(document.querySelectorAll('h1')).some(h => h.offsetParent && h.textContent.includes('Buat postingan'))`));
   await evaluate(`(() => {
