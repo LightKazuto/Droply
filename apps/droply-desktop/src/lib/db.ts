@@ -86,6 +86,8 @@ export interface LocalDatabaseSnapshot {
   hashtagPools: HashtagPool[];
   uploadLogs: UploadLogEntry[];
   license: LicenseRecord | null;
+  /** Sidik isi item yang sudah sama dengan database server (lihat librarySync). */
+  synced?: Record<string, string>;
 }
 
 export function isTauriRuntime(): boolean {
@@ -508,7 +510,8 @@ export function loadDatabase(): LocalDatabaseSnapshot {
         mentionContacts: parsed.mentionContacts ?? getSeedMentionContacts(now),
         hashtagPools: parsed.hashtagPools ?? getSeedHashtagPools(now),
         uploadLogs: parsed.uploadLogs ?? [],
-        license: parsed.license ?? null
+        license: parsed.license ?? null,
+        synced: parsed.synced ?? {}
       };
     }
 

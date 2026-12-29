@@ -13,6 +13,7 @@ import {
 } from './components/ComposerProView';
 import { AccountsView } from './components/AccountsView';
 import { getSession } from './lib/session';
+import { fetchItems, mergeFromServer, pendingChanges, pushChanges } from './lib/librarySync';
 import { YouTubePilotPanel } from './components/YouTubePilotPanel';
 import { getLocalPilotUrl, YOUTUBE_CALLBACK, getSavedChannel } from './lib/youtubePilot';
 import { MentionVaultView } from './components/MentionVaultView';
@@ -66,6 +67,45 @@ export function App({ username, onSignOut }: { username: string; onSignOut: () =
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  // Pustaka dan riwayat: ambil dari server dulu, baru kirim perubahan. Gagal = dicoba lagi.
+  const [pulled, setPulled] = useState(false);
+  const [syncTick, setSyncTick] = useState(0);
+  const pushingRef = useRef(false);
+  useEffect(() => {
+    const timer = window.setInterval(() => setSyncTick((v) => v + 1), 15_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (pulled) return;
+    let current = true;
+    fetchItems(settings.serverUrl)
+      .then((items) => {
+        if (!current) return;
+        setDb((prev) => mergeFromServer(prev, items));
+        setPulled(true);
+      })
+      .catch(() => {});
+    return () => { current = false; };
+  }, [pulled, syncTick, settings.serverUrl]);
+  useEffect(() => {
+    if (!pulled) return;
+    // Jeda singkat supaya perubahan beruntun (mis. progres) dikirim sekali.
+    const timer = window.setTimeout(() => {
+      if (pushingRef.current) return;
+      const changes = pendingChanges(db);
+      if (!changes.upsert.length && !changes.remove.length) return;
+      pushingRef.current = true;
+      pushChanges(settings.serverUrl, changes, (saved, removed) => setDb((prev) => {
+        const synced = { ...prev.synced, ...saved };
+        for (const key of removed) delete synced[key];
+        return { ...prev, synced };
+      }))
+        .catch(() => {})
+        .finally(() => { pushingRef.current = false; });
+    }, 1500);
+    return () => window.clearTimeout(timer);
+  }, [db, pulled, syncTick, settings.serverUrl]);
 
   const [youtubeChannel, setYoutubeChannel] = useState<{ id: string; name: string; handle: string } | null>(null);
   // Dibaca ulang saat tab berpindah, atau setelah channel dihubungkan/diputus di tab Akun.

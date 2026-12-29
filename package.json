@@ -20,7 +20,8 @@
     "test:server": "npm run build:contracts && npm run test --workspace=@droply/server",
     "test:orchestrator": "npm run build:shared && tsx --test apps/droply-desktop/src/lib/uploadEngine/orchestrator.test.ts",
     "test:matrix": "npm run build:contracts && npm run build:shared && tsx --test apps/droply-desktop/src/lib/batchMatrix.test.ts",
-    "test": "npm run test:shared && npm run test:orchestrator && npm run test:matrix && npm run test:server"
+    "test:sync": "tsx --test apps/droply-desktop/src/lib/librarySync.test.ts",
+    "test": "npm run test:shared && npm run test:orchestrator && npm run test:matrix && npm run test:sync && npm run test:server"
   },
   "engines": {
     "node": ">=20.0.0"

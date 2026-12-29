@@ -38,9 +38,13 @@ async function main() {
         await account?.claim(owner);
       });
       auth = users;
+      const authenticate = async (header: string | undefined) => (await users.user(header))?.id ?? null;
+      const { createUserDataRoutes } = await import('./userData.js');
+      const userData = await createUserDataRoutes(db, authenticate);
       mountQueue = (app) => {
         app.route('/session', createSessionRoutes(users));
-        app.route('/queue', createQueueRoutes(queue, config.corsOrigins, async (header) => (await users.user(header))?.id ?? null));
+        app.route('/queue', createQueueRoutes(queue, config.corsOrigins, authenticate));
+        app.route('/data', userData);
       };
       setInterval(() => {
         queue.tick().catch((err: Error) => console.error('[droply-server] queue error:', err.message));
