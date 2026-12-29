@@ -1,298 +1,99 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
-import { ExternalLink, Lock, Upload } from "lucide-react";
-import { createServerClient } from "../lib/serverClient";
-import {
-  disconnectPilot,
-  disconnectSavedChannel,
-  finishPilotLogin,
-  getSavedChannel,
-  MAX_PILOT_BYTES,
-  startPilotLogin,
-  submitPrivateVideo,
-  type YouTubePilotSession,
-} from "../lib/youtubePilot";
+import { useEffect, useRef, useState } from 'react';
+import { createServerClient } from '../lib/serverClient';
+import { disconnectSavedChannel, finishPilotLogin, getSavedChannel, startPilotLogin, type YouTubeChannel } from '../lib/youtubePilot';
 
-export function YouTubePilotPanel({ serverUrl }: { serverUrl: string }) {
-  const [ready, setReady] = useState(false);
-  const [session, setSession] = useState<YouTubePilotSession | null>(null);
+interface Props {
+  serverUrl: string;
+  /** Dipanggil setelah channel dihubungkan atau diputus. */
+  onChanged: () => void;
+}
+
+export function YouTubePilotPanel({ serverUrl, onChanged }: Props) {
+  const [ready, setReady] = useState<boolean | null>(null);
+  const [channel, setChannel] = useState<YouTubeChannel | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
-  const [videoId, setVideoId] = useState<string | null>(null);
-  const [verifyStudio, setVerifyStudio] = useState(false);
-  const [saved, setSaved] = useState<YouTubePilotSession["channel"] | null>(
-    null,
-  );
-  const inFlight = useRef(false);
+  const [confirming, setConfirming] = useState(false);
+  const [message, setMessage] = useState('');
+  const [version, setVersion] = useState(0);
   const didReadCallback = useRef(false);
 
   useEffect(() => {
     let current = true;
-    createServerClient(serverUrl)
-      .health()
-      .then((health) => {
-        if (current) setReady(health.youtubePilot === true);
-      })
-      .catch(() => {
-        if (current) setReady(false);
-      });
-    return () => {
-      current = false;
-    };
-  }, [serverUrl]);
+    createServerClient(serverUrl).health()
+      .then((health) => { if (current) setReady(health.youtubePilot === true); })
+      .catch(() => { if (current) setReady(false); });
+    getSavedChannel(serverUrl)
+      .then((saved) => { if (current) setChannel(saved); })
+      .catch(() => { if (current) setChannel(null); });
+    return () => { current = false; };
+  }, [serverUrl, version]);
 
+  // Menyelesaikan login setelah kembali dari Google.
   useEffect(() => {
     if (didReadCallback.current) return;
     didReadCallback.current = true;
     void finishPilotLogin(serverUrl)
-      .then(setSession)
-      .catch((err: unknown) => {
-        setMessage(
-          err instanceof Error
-            ? err.message
-            : "Koneksi YouTube tidak berhasil.",
-        );
-      });
-  }, [serverUrl]);
-
-  useEffect(() => {
-    if (!ready) return;
-    let current = true;
-    getSavedChannel(serverUrl)
-      .then((channel) => {
-        if (current) setSaved(channel);
+      .then(async (session) => {
+        if (!session) return;
+        if (!(await getSavedChannel(serverUrl))) setMessage('Channel belum tersimpan. Pastikan antrean server aktif (DATABASE_URL), lalu hubungkan lagi.');
+        setVersion((v) => v + 1);
+        onChanged();
       })
-      .catch(() => {
-        if (current) setSaved(null);
-      });
-    return () => {
-      current = false;
-    };
-  }, [serverUrl, ready, session]);
-
-  async function handleUpload(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready || !session || inFlight.current || verifyStudio) return;
-    if (session.expiresAt <= Date.now()) {
-      setSession(null);
-      setMessage("Sesi habis. Hubungkan kembali akun YouTube.");
-      return;
-    }
-    const formElement = event.currentTarget;
-    const form = new FormData(formElement);
-    const video = form.get("video");
-    if (
-      !(video instanceof File) ||
-      !video.size ||
-      video.size > MAX_PILOT_BYTES
-    ) {
-      setMessage("Pilih file video berukuran maksimal 50 MB.");
-      return;
-    }
-    inFlight.current = true;
-    setBusy(true);
-    setMessage("");
-    setVideoId(null);
-    try {
-      const result = await submitPrivateVideo(serverUrl, session, form);
-      setVideoId(result.videoId);
-      formElement.reset();
-    } catch (err) {
-      const text = err instanceof Error ? err.message : "Upload gagal.";
-      if (text.startsWith("Status upload belum pasti")) setVerifyStudio(true);
-      setMessage(text);
-    } finally {
-      inFlight.current = false;
-      setBusy(false);
-    }
-  }
+      .catch((err: unknown) => setMessage(err instanceof Error ? err.message : 'Koneksi YouTube tidak berhasil.'));
+  }, [serverUrl, onChanged]);
 
   async function handleConnect() {
-    if (!ready || inFlight.current) return;
-    inFlight.current = true;
     setBusy(true);
-    setMessage("");
-    try {
-      await startPilotLogin(serverUrl);
-    } catch (err) {
-      setMessage(
-        err instanceof Error ? err.message : "Login Google tidak bisa dimulai.",
-      );
-      inFlight.current = false;
+    setMessage('');
+    try { await startPilotLogin(serverUrl); }
+    catch (err) {
+      setMessage(err instanceof Error ? err.message : 'Login Google tidak bisa dimulai.');
       setBusy(false);
     }
   }
 
   async function handleDisconnect() {
-    if (!session || inFlight.current) return;
-    inFlight.current = true;
     setBusy(true);
+    setMessage('');
     try {
-      await disconnectPilot(serverUrl, session);
+      await disconnectSavedChannel(serverUrl);
+      setChannel(null);
+      onChanged();
     } catch {
-      /* Drop the local session even if the server is offline. */
+      setMessage('Gagal memutuskan channel. Pastikan droply-server aktif.');
     } finally {
-      setSession(null);
       setBusy(false);
-      inFlight.current = false;
+      setConfirming(false);
     }
   }
 
-  const field =
-    "block w-full rounded-lg border border-tint/15 bg-field px-3 py-2 text-sm mt-1";
+  const outline = 'rounded-lg border border-tint/15 px-3 py-1.5 text-xs font-semibold text-body hover:bg-tint/[0.08] cursor-pointer disabled:opacity-50';
   return (
-    <section
-      className="droply-card p-5 space-y-4"
-      aria-labelledby="youtube-pilot-title"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3">
+    <section className="droply-card p-5 space-y-3" aria-labelledby="youtube-connection-title">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2
-            id="youtube-pilot-title"
-            className="text-base font-semibold text-strong"
-          >
-            Uji upload YouTube
-          </h2>
+          <h2 id="youtube-connection-title" className="text-base font-semibold text-strong">YouTube</h2>
           <p className="mt-1 text-sm text-muted">
-            Satu video MP4 atau MOV, maksimal 50 MB. Video tidak tayang ke
-            publik.
+            {channel
+              ? <>Terhubung ke <strong className="text-strong">{channel.name}</strong> {channel.handle}. Pilih akun ini di Buat postingan untuk upload asli (Private).</>
+              : ready === false
+                ? 'Jalankan droply-server dengan uji YouTube aktif dan kredensial Google.'
+                : 'Hubungkan channel untuk upload asli. Video dikirim sebagai Private.'}
           </p>
         </div>
-        <span className="inline-flex items-center gap-1.5 rounded-md border border-tint/15 px-2 py-1 text-xs text-soft">
-          <Lock size={14} /> Private
-        </span>
+        {channel ? (
+          confirming ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
+              Jadwal asli yang belum jalan akan gagal.
+              <button type="button" disabled={busy} onClick={() => void handleDisconnect()} className="rounded-lg bg-rose-600 hover:bg-rose-500 px-3 py-1.5 font-semibold text-white cursor-pointer disabled:opacity-50">Ya, putuskan</button>
+              <button type="button" onClick={() => setConfirming(false)} className={outline}>Batal</button>
+            </div>
+          ) : <button type="button" onClick={() => setConfirming(true)} className={outline}>Putuskan</button>
+        ) : (
+          ready && <button type="button" disabled={busy} className="droply-glow-btn rounded-lg px-4 py-2 text-sm font-semibold text-white cursor-pointer" onClick={() => void handleConnect()}>Hubungkan YouTube</button>
+        )}
       </div>
-      {!ready && (
-        <p className="text-sm text-muted">
-          Jalankan server lokal dengan pilot aktif dan kredensial OAuth Google
-          untuk menghubungkan akun.
-        </p>
-      )}
-      {ready && saved && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
-          <span>
-            Tersimpan untuk Buat postingan: <strong>{saved.name}</strong>
-          </span>
-          <button
-            type="button"
-            className="text-soft underline underline-offset-4"
-            onClick={() =>
-              void disconnectSavedChannel(serverUrl)
-                .then(() => setSaved(null))
-                .catch(() => setMessage("Gagal memutuskan channel."))
-            }
-          >
-            Hapus koneksi
-          </button>
-        </div>
-      )}
-      {ready && !session && (
-        <button
-          type="button"
-          disabled={busy}
-          className="droply-glow-btn rounded-lg px-4 py-2 text-sm font-semibold"
-          onClick={() => void handleConnect()}
-        >
-          Hubungkan YouTube
-        </button>
-      )}
-      {ready && session && (
-        <>
-          <div className="flex flex-wrap items-center justify-between gap-3 border-y border-tint/10 py-3 text-sm">
-            <span>
-              <strong>{session.channel.name}</strong>{" "}
-              <span className="text-muted">{session.channel.handle}</span>
-            </span>
-            <button
-              type="button"
-              disabled={busy}
-              className="text-soft underline underline-offset-4"
-              onClick={() => void handleDisconnect()}
-            >
-              Putuskan sesi
-            </button>
-          </div>
-          <form
-            className="space-y-3"
-            onSubmit={(event) => void handleUpload(event)}
-          >
-            <fieldset
-              disabled={busy}
-              className="grid gap-3 text-sm sm:grid-cols-2"
-            >
-              <label>
-                Video
-                <input
-                  required
-                  name="video"
-                  type="file"
-                  accept="video/mp4,video/quicktime,.mp4,.mov"
-                  className={field}
-                />
-              </label>
-              <label>
-                Judul
-                <input
-                  required
-                  name="title"
-                  maxLength={100}
-                  className={field}
-                />
-              </label>
-              <label className="sm:col-span-2">
-                Deskripsi
-                <textarea
-                  name="description"
-                  rows={3}
-                  maxLength={5000}
-                  className={field}
-                />
-              </label>
-              <label>
-                Audiens
-                <select
-                  name="madeForKids"
-                  defaultValue=""
-                  required
-                  className={field}
-                >
-                  <option value="" disabled>
-                    Pilih audiens
-                  </option>
-                  <option value="false">Tidak dibuat untuk anak-anak</option>
-                  <option value="true">Dibuat untuk anak-anak</option>
-                </select>
-              </label>
-              <label className="flex items-center gap-2 text-soft">
-                <input type="checkbox" required /> Saya ingin mengirim video ini
-                ke channel di atas sebagai Private.
-              </label>
-            </fieldset>
-            {verifyStudio && (
-              <button
-                type="button"
-                className="block text-sm text-blue-700 dark:text-blue-300 underline"
-                onClick={() => setVerifyStudio(false)}
-              >
-                Saya sudah memeriksa YouTube Studio
-              </button>
-            )}
-            <button
-              type="submit"
-              disabled={busy || verifyStudio}
-              className="droply-glow-btn inline-flex items-center gap-2 rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50"
-            >
-              <Upload size={16} />{" "}
-              {busy ? "Mengirim video…" : "Unggah sebagai Private"}
-            </button>
-          </form>
-        </>
-      )}
-      {message && (
-        <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">
-          {message}
-        </p>
-      )}
-      {/* {videoId && <p role="status" className="text-sm text-emerald-800 dark:text-emerald-200">YouTube menerima video Private. <a className="inline-flex items-center gap-1 underline" href={`https://studio.youtube.com/video/${videoId}/edit`} target="_blank" rel="noopener noreferrer">Lihat di YouTube Studio <ExternalLink size={14} /></a></p>} */}
+      {message && <p role="alert" className="text-sm text-amber-800 dark:text-amber-200">{message}</p>}
     </section>
   );
 }

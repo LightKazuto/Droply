@@ -2,12 +2,17 @@ import { createServerClient } from './serverClient';
 
 const pendingKey = 'droply_youtube_oauth_pending';
 export const YOUTUBE_CALLBACK = '/oauth/callback';
-export const MAX_PILOT_BYTES = 50 * 1024 * 1024;
+
+export interface YouTubeChannel {
+  id: string;
+  name: string;
+  handle: string;
+}
 
 export interface YouTubePilotSession {
   sessionId: string;
   expiresAt: number;
-  channel: { id: string; name: string; handle: string };
+  channel: YouTubeChannel;
 }
 
 export function getLocalPilotUrl(value: string): string | null {
@@ -46,39 +51,19 @@ export async function finishPilotLogin(serverUrl: string): Promise<YouTubePilotS
   });
 }
 
-class RequestRejected extends Error {
-  constructor(message: string, readonly uncertain: boolean) { super(message); }
-}
-
 async function request<T>(url: string, init: RequestInit): Promise<T> {
-  const res = await fetch(url, { ...init, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(210_000) });
-  const data = await res.json() as T & { message?: string; code?: string };
-  if (!res.ok) throw new RequestRejected(data?.message ?? 'Permintaan tidak dapat diproses.', res.status >= 500 || data?.code === 'PILOT_BUSY');
+  const res = await fetch(url, { ...init, cache: 'no-store', redirect: 'error', signal: AbortSignal.timeout(30_000) });
+  const data = await res.json() as T & { message?: string };
+  if (!res.ok) throw new Error(data?.message ?? 'Permintaan tidak dapat diproses.');
   return data;
 }
 
-export async function submitPrivateVideo(serverUrl: string, session: YouTubePilotSession, form: FormData) {
-  try {
-    const data = await request<{ videoId: string }>(`${serverUrl}/pilot/youtube/upload`, {
-      method: 'POST', headers: { Authorization: `Bearer ${session.sessionId}` }, body: form
-    });
-    if (!/^[A-Za-z0-9_-]{11}$/.test(data?.videoId)) throw new Error();
-    return data;
-  } catch (err) {
-    if (err instanceof RequestRejected && !err.uncertain) throw err;
-    throw new Error('Status upload belum pasti. Periksa YouTube Studio sebelum mencoba lagi.');
-  }
-}
-
 /** Channel yang disimpan server untuk upload dari Buat postingan. */
-export async function getSavedChannel(serverUrl: string): Promise<YouTubePilotSession['channel'] | null> {
-  return (await request<{ channel: YouTubePilotSession['channel'] | null }>(`${serverUrl}/pilot/youtube/account`, {})).channel;
+export async function getSavedChannel(serverUrl: string): Promise<YouTubeChannel | null> {
+  return (await request<{ channel: YouTubeChannel | null }>(`${serverUrl}/pilot/youtube/account`, {})).channel;
 }
 
 export async function disconnectSavedChannel(serverUrl: string) {
   await request(`${serverUrl}/pilot/youtube/account/disconnect`, { method: 'POST' });
 }
 
-export async function disconnectPilot(serverUrl: string, session: YouTubePilotSession) {
-  await request(`${serverUrl}/pilot/youtube/disconnect`, { method: 'POST', headers: { Authorization: `Bearer ${session.sessionId}` } });
-}

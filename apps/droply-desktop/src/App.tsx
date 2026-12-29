@@ -29,7 +29,8 @@ import {
   type DesktopAccountRecord,
   type DesktopPostTargetRecord,
   type DesktopSettings,
-  type LocalDatabaseSnapshot
+  type LocalDatabaseSnapshot,
+  withLiveYouTube
 } from './lib/db';
 import { getRuntimeBadgeLabel, getRuntimeInfo } from './lib/platform';
 import { UploadOrchestrator } from './lib/uploadEngine/orchestrator';
@@ -66,15 +67,26 @@ export function App() {
   }, [settings]);
 
   const [youtubeChannel, setYoutubeChannel] = useState<{ id: string; name: string; handle: string } | null>(null);
-  // Dibaca ulang saat tab berpindah, karena channel bisa dihubungkan atau diputus di tab Akun.
+  // Dibaca ulang saat tab berpindah, atau setelah channel dihubungkan/diputus di tab Akun.
+  const [channelVersion, setChannelVersion] = useState(0);
+  const refreshChannel = useCallback(() => setChannelVersion((v) => v + 1), []);
   useEffect(() => {
     if (!pilotUrl) return setYoutubeChannel(null);
     let current = true;
     getSavedChannel(pilotUrl)
-      .then((channel) => { if (current) setYoutubeChannel(channel); })
+      .then((channel) => {
+        if (!current) return;
+        setYoutubeChannel(channel);
+        setDb((prev) => {
+          const accounts = withLiveYouTube(prev.accounts, channel);
+          return accounts.length === prev.accounts.length && accounts.every((a, i) => a === prev.accounts[i])
+            ? prev : { ...prev, accounts };
+        });
+      })
+      // Server mati: akun asli dibiarkan di daftar, tetapi tidak bisa dipakai.
       .catch(() => { if (current) setYoutubeChannel(null); });
     return () => { current = false; };
-  }, [pilotUrl, activeTab]);
+  }, [pilotUrl, activeTab, channelVersion]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -244,7 +256,7 @@ export function App() {
   const markLive = (payload: ComposerProSubmitPayload, targets: DesktopPostTargetRecord[]): DesktopPostTargetRecord[] => {
     const live = payload.liveYouTube;
     if (!live) return targets;
-    return targets.map((t): DesktopPostTargetRecord => t.platform !== 'youtube' ? t : {
+    return targets.map((t): DesktopPostTargetRecord => t.accountId !== live.accountId ? t : {
       ...t, publishMode: 'DIRECT_POST', accountHandle: live.handle,
       firstCommentStatus: t.firstCommentText ? 'manual_required' : 'none',
       live: { channelId: live.channelId, madeForKids: live.madeForKids }
@@ -569,9 +581,9 @@ export function App() {
             />
           )}
 
-          {pilotUrl && <div hidden={activeTab !== 'accounts'} className="mb-5"><YouTubePilotPanel key={pilotUrl} serverUrl={pilotUrl} /></div>}
           {activeTab === 'accounts' && (
             <AccountsView
+              connection={pilotUrl && <YouTubePilotPanel key={pilotUrl} serverUrl={pilotUrl} onChanged={refreshChannel} />}
               workspaces={db.workspaces}
               accounts={db.accounts}
               onCreateWorkspace={handleCreateWorkspace}

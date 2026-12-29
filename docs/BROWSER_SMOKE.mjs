@@ -65,7 +65,7 @@ try {
   await send('Network.enable');
   await send('Network.setBlockedURLs', { urls: ['https://*'] });
   await send('Page.navigate', { url: `http://127.0.0.1:${port}` });
-  await waitFor(() => evaluate(`document.querySelector('h1')?.textContent.includes('Buat postingan')`));
+  await waitFor(() => evaluate(`Array.from(document.querySelectorAll('h1')).some(h => h.offsetParent && h.textContent.includes('Buat postingan'))`));
   await evaluate(`(() => {
     const scenario = Array.from(document.querySelectorAll('select')).find(s => s.querySelector('[value="transient_429"]'));
     scenario.value = 'transient_429';
@@ -73,7 +73,7 @@ try {
   })()`);
   await waitFor(() => evaluate(`Array.from(document.querySelectorAll('button')).some(b => b.textContent.includes('Tes Simulasi') && !b.disabled)`));
   await evaluate(`Array.from(document.querySelectorAll('button')).find(b => b.textContent.includes('Tes Simulasi')).click()`);
-  await waitFor(() => evaluate(`document.querySelector('h1')?.textContent.includes('Antrean')`));
+  await waitFor(() => evaluate(`Array.from(document.querySelectorAll('h1')).some(h => h.offsetParent && h.textContent.includes('Antrean'))`));
   const snapshot = () => evaluate(`JSON.parse(localStorage.getItem('droply_desktop_store_v2'))`);
   const finished = await waitFor(async () => {
     const data = await snapshot();

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import {
   FlaskConical,
   FolderPlus,
@@ -12,6 +12,8 @@ import type { DesktopAccountRecord } from '../lib/db';
 import { PlatformIcon, platformBadgeClasses } from './PlatformIcon';
 
 interface AccountsViewProps {
+  /** Kartu koneksi platform asli, ditampilkan di bawah judul. */
+  connection?: ReactNode;
   workspaces: Workspace[];
   accounts: DesktopAccountRecord[];
   onCreateWorkspace: (name: string, colorHex: string) => void;
@@ -20,6 +22,7 @@ interface AccountsViewProps {
 }
 
 export function AccountsView({
+  connection,
   workspaces,
   accounts,
   onCreateWorkspace,
@@ -67,11 +70,13 @@ export function AccountsView({
         </p>
       </header>
 
+      {connection}
+
       <div className="droply-card p-4 flex items-start gap-3 bg-blue-500/[0.06] border-blue-500/20">
         <ShieldCheck className="w-5 h-5 text-blue-700 dark:text-blue-300 shrink-0 mt-0.5" />
         <div className="text-xs text-soft leading-relaxed">
-          <span className="font-semibold text-strong">Daftar akun demo</span>{' '}
-          Akun demo tidak terhubung ke Instagram, TikTok, atau YouTube.
+          <span className="font-semibold text-strong">Akun asli dan demo.</span>{' '}
+          Hanya akun bertanda Asli yang benar-benar menerima video. Akun demo dipakai untuk simulasi.
         </div>
       </div>
 
@@ -146,7 +151,9 @@ export function AccountsView({
                     <PlatformIcon platform={acc.platform} className="w-3.5 h-3.5" />
                     {PLATFORM_SPECS[acc.platform].shortLabel}
                   </span>
-                  <span className="text-xs font-medium text-muted inline-flex items-center gap-1"><FlaskConical className="w-3.5 h-3.5" /> Demo</span>
+                  {acc.live
+                    ? <span className="text-xs font-semibold text-emerald-800 dark:text-emerald-300 inline-flex items-center gap-1"><ShieldCheck className="w-3.5 h-3.5" /> Asli</span>
+                    : <span className="text-xs font-medium text-muted inline-flex items-center gap-1"><FlaskConical className="w-3.5 h-3.5" /> Demo</span>}
                 </div>
 
                 <div>
@@ -162,7 +169,8 @@ export function AccountsView({
 
               </div>
 
-              <div className="flex gap-2">
+              {/* Akun asli diputus lewat kartu YouTube di atas. */}
+              {!acc.live && <div className="flex gap-2">
                 <button
                   type="button"
                   onClick={() => onDisconnectAccount(acc.id)}
@@ -171,7 +179,7 @@ export function AccountsView({
                 >
                   <Unlink className="w-3.5 h-3.5" />
                 </button>
-              </div>
+              </div>}
             </div>
           );
         })}

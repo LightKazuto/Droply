@@ -66,8 +66,8 @@ export interface ComposerProSubmitPayload {
   schedule?: { at: number; gapMs: number };
   /** File video per id slot, dikirim ke server saat dijadwalkan. */
   files: Record<string, File>;
-  /** Ada jika pengguna mencentang upload asli ke YouTube. */
-  liveYouTube?: { channelId: string; handle: string; madeForKids: boolean };
+  /** Ada jika akun YouTube asli dipilih. */
+  liveYouTube?: { accountId: string; channelId: string; handle: string; madeForKids: boolean };
 }
 
 interface ComposerProViewProps {
@@ -152,7 +152,6 @@ export function ComposerProView({
   const [step, setStep] = useState(1);
   const [scheduleLater, setScheduleLater] = useState(false);
   const [scheduleAt, setScheduleAt] = useState('');
-  const [liveWanted, setLiveWanted] = useState(false);
   const [gapMinutes, setGapMinutes] = useState(0);
   // Langkah yang sudah dilewati lewat tombol "Lanjut".
   const [passedSteps, setPassedSteps] = useState<number[]>([]);
@@ -167,7 +166,8 @@ export function ComposerProView({
   // Workspace & multi-account target selection
   const [wsFilter, setWsFilter] = useState<string>('all');
   const [selectedAccountIds, setSelectedAccountIds] = useState<string[]>(() =>
-    accounts.filter((a) => a.status === 'connected').slice(0, 3).map((a) => a.id)
+    // Akun asli tidak pernah terpilih otomatis.
+    accounts.filter((a) => a.status === 'connected' && !a.live).slice(0, 3).map((a) => a.id)
   );
 
   // 3-Tier Copy Cascade
@@ -454,7 +454,7 @@ export function ComposerProView({
   };
 
   const submit = (action: (payload: ComposerProSubmitPayload) => void) => {
-    if (!matrix) return;
+    if (!matrix || liveProblem) return;
     // Dicek ulang saat diklik karena jam yang dipilih bisa sudah lewat.
     if (scheduleLater && action === onSubmitBatch && !(scheduleTime > Date.now())) {
       setScheduleAt('');
@@ -463,8 +463,8 @@ export function ComposerProView({
     action({
       matrix, copyStrategy, globalCaption, dryRunScenario,
       files: Object.fromEntries(mediaItems.map((media) => [media.id, media.file])),
-      ...(liveYouTube && youtubeChannel && {
-        liveYouTube: { channelId: youtubeChannel.id, handle: youtubeChannel.handle, madeForKids: ytMeta.selfDeclaredMadeForKids }
+      ...(liveAccount && youtubeChannel && {
+        liveYouTube: { accountId: liveAccount.id, channelId: youtubeChannel.id, handle: youtubeChannel.handle, madeForKids: ytMeta.selfDeclaredMadeForKids }
       }),
       ...(scheduleLater && scheduleValid && { schedule: { at: scheduleTime, gapMs: gapMinutes * 60_000 } })
     });
@@ -480,21 +480,21 @@ export function ComposerProView({
       v.key.includes(autocompleteQuery) || v.label.toLowerCase().includes(autocompleteQuery)
   );
 
-  const youtubeAccounts = selectedAccounts.filter((a) => a.platform === 'youtube').length;
-  const liveBlocker = !youtubeChannel
-    ? 'Belum ada channel tersimpan. Hubungkan YouTube di tab Akun.'
-    : youtubeAccounts > 1
-      ? 'Pilih satu akun YouTube saja supaya video tidak terupload dua kali.'
+  const liveAccount = selectedAccounts.find((a) => a.live);
+  const liveYouTube = Boolean(liveAccount);
+  const liveProblem = !liveAccount
+    ? null
+    : !youtubeChannel || youtubeChannel.id !== liveAccount.providerUserId
+      ? 'Channel YouTube belum bisa dipakai. Cek droply-server dan tab Akun.'
       : !mediaItems.length || !mediaItems.every((m) => /\.(mp4|mov)$/i.test(m.file.name))
-        ? 'Butuh file video MP4 atau MOV.'
+        ? 'Upload asli butuh file video MP4 atau MOV.'
         : mediaItems.some((m) => m.file.size > 100 * 1024 * 1024)
-          ? 'Video maksimal 100 MB.'
+          ? 'Upload asli dibatasi 100 MB per video.'
           : null;
-  const liveYouTube = liveWanted && youtubeAccounts === 1 && !liveBlocker;
   const hasBlockers = !matrix || matrix.hasBlockers;
   const scheduleTime = Date.parse(scheduleAt);
   const scheduleValid = scheduleTime > Date.now();
-  const canLaunch = !isSubmitting && selectedAccounts.length > 0 && !hasBlockers && !isProbing && (!scheduleLater || scheduleValid);
+  const canLaunch = !liveProblem && !isSubmitting && selectedAccounts.length > 0 && !hasBlockers && !isProbing && (!scheduleLater || scheduleValid);
   const formatTime = (time: number) => new Date(time).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'short' });
   const maxSim = matrix?.maxSimilarity ?? 0;
   const activeSlot = getMediaSlots(activeMedia ? [activeMedia] : [], varJudul)[0];
@@ -804,6 +804,7 @@ export function ComposerProView({
                       <PlatformIcon platform={acc.platform} className="w-3 h-3" />
                     </span>
                     <span className="text-xs font-semibold font-mono">{acc.handle}</span>
+                    <span className={`text-[10px] font-bold ${acc.live ? 'text-emerald-800 dark:text-emerald-300' : 'text-faint'}`}>{acc.live ? 'ASLI' : 'demo'}</span>
                     {active && <CheckCircle2 className="w-3.5 h-3.5" />}
                   </button>
                 );
@@ -1476,20 +1477,11 @@ export function ComposerProView({
                   <p className="text-xs text-muted">Masih simulasi. Jadwal dijalankan droply-server, jadi tab boleh ditutup asalkan server tetap menyala.</p>
                 </div>
               )}
-            {youtubeAccounts > 0 && (
-              <div className="rounded-xl border border-tint/10 bg-tint/[0.03] p-3 space-y-1.5">
-                <label className="flex items-start gap-2 text-xs font-semibold text-body cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={liveYouTube}
-                    disabled={Boolean(liveBlocker)}
-                    onChange={(e) => setLiveWanted(e.target.checked)}
-                    className="mt-0.5 accent-[#4969EA]"
-                  />
-                  Upload asli ke YouTube (Private)
-                </label>
-                <p className="text-xs text-muted">
-                  {liveBlocker ?? `Ke channel ${youtubeChannel?.name}, selalu Private apa pun pilihan privasinya. Audiens: ${ytMeta.selfDeclaredMadeForKids ? 'dibuat untuk anak-anak' : 'tidak dibuat untuk anak-anak'}. Platform lain tetap simulasi.`}
+            {liveAccount && (
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 space-y-1">
+                <p className="font-semibold">Upload asli ke YouTube: {liveAccount.displayName}</p>
+                <p>
+                  {liveProblem ?? `Selalu Private apa pun pilihan privasinya. Audiens: ${ytMeta.selfDeclaredMadeForKids ? 'dibuat untuk anak-anak' : 'tidak dibuat untuk anak-anak'}. Akun demo tetap simulasi.`}
                 </p>
               </div>
             )}
@@ -1509,7 +1501,7 @@ export function ComposerProView({
               <div className="flex gap-2">
                 <button
                   type="button"
-                  disabled={!matrix || isProbing || isSubmitting}
+                  disabled={!matrix || isProbing || isSubmitting || Boolean(liveProblem)}
                    onClick={() => submit(onSaveDraft)}
                   className="px-4 py-2.5 rounded-xl text-xs font-semibold bg-tint/[0.05] hover:bg-tint/[0.1] text-body border border-tint/10 flex items-center justify-center gap-1.5 transition cursor-pointer"
                 >

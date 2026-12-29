@@ -27,6 +27,8 @@ export interface DesktopAccountRecord extends AccountRecord {
   workspaceId: string;
   accountType: 'business' | 'creator' | 'personal' | 'channel';
   capabilities: AccountCapability;
+  /** true untuk channel asli yang tersimpan di server. Selain itu akun demo. */
+  live?: boolean;
 }
 
 export interface DesktopPostTargetRecord extends PostTargetRecord {
@@ -91,6 +93,23 @@ export function generateId(prefix: string): string {
     return `${prefix}_${crypto.randomUUID()}`;
   }
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Menyamakan daftar akun dengan channel YouTube yang tersimpan di server. */
+export function withLiveYouTube(
+  accounts: DesktopAccountRecord[], channel: { id: string; name: string; handle: string } | null, now = Date.now()
+): DesktopAccountRecord[] {
+  const demo = accounts.filter((a) => !a.live);
+  if (!channel) return demo;
+  const id = `acc_yt_live_${channel.id}`;
+  const existing = accounts.find((a) => a.id === id);
+  if (existing && existing.handle === channel.handle && existing.displayName === channel.name) return accounts;
+  return [{
+    id, live: true, workspaceId: existing?.workspaceId ?? 'ws_default', platform: 'youtube', providerUserId: channel.id,
+    displayName: channel.name, handle: channel.handle, accountType: 'channel',
+    capabilities: defaultCapabilitiesForPlatform('youtube'), status: 'connected', scopes: ['youtube.upload'],
+    credentialRef: 'server://youtube', tokenExpiresAt: null, createdAt: existing?.createdAt ?? now, updatedAt: now
+  }, ...demo];
 }
 
 function defaultCapabilitiesForPlatform(platform: Platform): AccountCapability {
