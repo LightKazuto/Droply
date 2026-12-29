@@ -38,7 +38,9 @@ export interface DesktopPostTargetRecord extends PostTargetRecord {
   /** true jika jadwal dipegang droply-server, bukan browser. */
   serverJob?: boolean;
   /** Diisi jika target ini benar-benar diupload (baru YouTube). */
-  live?: { channelId: string; madeForKids: boolean };
+  live?: { channelId: string; madeForKids: boolean; privacy?: 'private' | 'unlisted' | 'public' };
+  /** Privasi yang benar-benar diterapkan YouTube. */
+  livePrivacy?: string | null;
   accountDisplayName?: string;
   overrideMode?: OverrideMode;
   resolvedTitle?: string;

@@ -8,6 +8,7 @@ export interface ServerTarget {
   progress: number;
   error?: string | null;
   videoId?: string | null;
+  privacy?: string | null;
 }
 
 async function call<T>(serverUrl: string, path: string, init?: RequestInit): Promise<T> {

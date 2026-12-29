@@ -1,6 +1,6 @@
 /**
  * Antrean jadwal di server (PostgreSQL biasa atau Neon). Simulasi, kecuali target YouTube dengan `live`
- * yang benar-benar diupload (selalu Private).
+ * yang benar-benar diupload (default Private).
  * Hanya untuk SATU instance server per database: hasil query di-cache. Video disimpan lewat MediaStore (lihat media.ts).
  */
 import { Hono } from "hono";
@@ -41,6 +41,7 @@ const JOB_SCHEMA = z.object({
           .object({
             channelId: z.string().min(1).max(100),
             madeForKids: z.boolean(),
+            privacy: z.enum(["private", "unlisted", "public"]).default("private"),
             mimeType: z.enum(["video/mp4", "video/quicktime"]),
           })
           .optional(),
@@ -68,11 +69,14 @@ export interface QueueTarget {
   progress: number;
   error?: string | null;
   videoId?: string | null;
+  /** Privasi yang benar-benar diterapkan YouTube. */
+  privacy?: string | null;
 }
 
 export type Publisher = (input: {
   file: Blob; title: string; description: string; madeForKids: boolean; channelId: string;
-}) => Promise<{ videoId: string }>;
+  privacy?: "private" | "unlisted" | "public";
+}) => Promise<{ videoId: string; privacy?: string }>;
 
 const UNKNOWN_UPLOAD = "Status upload belum pasti. Periksa YouTube Studio sebelum menjalankan lagi.";
 
@@ -209,7 +213,7 @@ export class ScheduleQueue {
   async list(): Promise<QueueTarget[]> {
     if (this.cache) return this.cache;
     const { rows } = await this.db.query<QueueTarget>(
-      `SELECT id, status, scheduled_at AS "scheduledAt", progress, payload->>'error' AS error, payload->>'videoId' AS "videoId"
+      `SELECT id, status, scheduled_at AS "scheduledAt", progress, payload->>'error' AS error, payload->>'videoId' AS "videoId", payload->>'privacy' AS privacy
        FROM queue_targets ORDER BY scheduled_at`,
     );
     // BIGINT dikembalikan sebagai string oleh driver pg.
@@ -316,7 +320,7 @@ export class ScheduleQueue {
   private async uploadLive(row: { id: string; postId: string; payload: QueueJob["targets"][number] }): Promise<void> {
     const { payload } = row;
     let status: QueueStatus = "succeeded";
-    let extra: { videoId?: string; error?: string };
+    let extra: { videoId?: string; privacy?: string; error?: string };
     try {
       if (!this.publish) throw new PilotError("PILOT_DISABLED", "Upload YouTube belum aktif di server.");
       const post = await this.db.query<{ file: string | null }>(
@@ -338,8 +342,9 @@ export class ScheduleQueue {
         description: payload.caption,
         madeForKids: payload.live!.madeForKids,
         channelId: payload.live!.channelId,
+        privacy: payload.live!.privacy,
       });
-      extra = { videoId: result.videoId };
+      extra = { videoId: result.videoId, privacy: result.privacy };
     } catch (err) {
       const known = err instanceof PilotError && err.code !== "LIVE_STATUS_UNKNOWN";
       if (!known) console.error("[droply-server] upload YouTube:", (err as Error).message);

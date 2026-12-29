@@ -20,7 +20,7 @@ Branch `staging` tetap demo. Branch `release/youtube-pilot` menambahkan uji satu
 
    Jangan masukkan secret ke Git, chat, atau variabel `VITE_*`. Server pilot hanya bind ke `127.0.0.1`; jangan mengekspos port 8787 dengan tunnel atau reverse proxy.
 4. Dari root repo jalankan `npm ci` dan `npm run build:contracts`. Buka dua terminal: `npm run dev:server` dan `npm run dev:desktop`. Di `http://localhost:5173`, set **Server URL** di Pengaturan ke `http://127.0.0.1:8787`.
-5. Di **Akun**, klik **Hubungkan YouTube** dan pilih channel. Channel muncul sebagai akun bertanda **Asli**. Di **Buat postingan**, pilih akun itu lalu upload, jadwalkan, atau simpan draf. Video selalu **Private**. Periksa YouTube Studio; kalau statusnya "Perlu konfirmasi", cek Studio sebelum menjalankan lagi. Butuh antrean server aktif (`DATABASE_URL`).
+5. Di **Akun**, klik **Hubungkan YouTube** dan pilih channel. Channel muncul sebagai akun bertanda **Asli**. Di **Buat postingan**, pilih akun itu lalu upload, jadwalkan, atau simpan draf. Privasi dipilih di langkah terakhir, default **Private**. Periksa YouTube Studio; kalau statusnya "Perlu konfirmasi", cek Studio sebelum menjalankan lagi. Butuh antrean server aktif (`DATABASE_URL`).
 
 Token provider dan sesi upload hanya ada di memori server. Browser menyimpan state dan verifier sementara untuk menyelesaikan redirect di tab yang sama, lalu menghapusnya; ID sesi upload hanya disimpan di memori tab. Reload memerlukan login ulang. Keberhasilan menerima ID tidak berarti pemrosesan YouTube sudah selesai atau formatnya sudah diklasifikasikan Shorts.
 

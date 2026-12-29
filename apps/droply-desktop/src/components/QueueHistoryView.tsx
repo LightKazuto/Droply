@@ -370,7 +370,7 @@ export function QueueHistoryView({
             {!dryRun && (
               <span className="font-bold text-emerald-800 dark:text-emerald-300">
                 {target.live
-                  ? "Upload asli · Private"
+                  ? `Upload asli · ${target.livePrivacy ?? target.live.privacy ?? "private"}`
                   : target.publishMode === "INBOX_DRAFT"
                     ? "Draf di aplikasi"
                     : "Posting langsung"}

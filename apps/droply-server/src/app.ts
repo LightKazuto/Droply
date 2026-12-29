@@ -171,7 +171,7 @@ export function createApp(config: ServerConfig, store: ServerStore, youtube?: Yo
         }
         try {
           const result = await uploadPrivateVideo({ file, title, description, madeForKids: madeForKids === 'true', accessToken: session.accessToken });
-          c.res = c.json(result, 201);
+          c.res = c.json({ videoId: result.videoId }, 201);
         } catch (err) {
           if (!(err instanceof PilotError)) throw err;
           c.res = c.json(jsonError(err.code, err.message), err.code === 'LIVE_STATUS_UNKNOWN' ? 502 : 400);

@@ -67,7 +67,10 @@ export interface ComposerProSubmitPayload {
   /** File video per id slot, dikirim ke server saat dijadwalkan. */
   files: Record<string, File>;
   /** Ada jika akun YouTube asli dipilih. */
-  liveYouTube?: { accountId: string; channelId: string; handle: string; madeForKids: boolean };
+  liveYouTube?: {
+    accountId: string; channelId: string; handle: string; madeForKids: boolean;
+    privacy: YouTubeMetadata['privacyStatus'];
+  };
 }
 
 interface ComposerProViewProps {
@@ -122,6 +125,8 @@ const SPINTAX_SNIPPETS = [
   '{Cek|Intip|Simak} tips {cepat|praktis|simpel} ini',
   '{Simpan dulu|Catat ini} biar gak lupa ✨'
 ] as const;
+
+const PRIVACY_LABEL = { private: 'Private', unlisted: 'Unlisted', public: 'Public' } as const;
 
 export function ComposerProView({
   youtubeChannel,
@@ -233,7 +238,8 @@ export function ComposerProView({
     title: '',
     tags: ['shorts', 'creator'],
     categoryId: '22',
-    privacyStatus: 'public',
+    // Default tertutup, supaya upload asli tidak tayang ke publik tanpa dipilih.
+    privacyStatus: 'private',
     publishAt: '',
     selfDeclaredMadeForKids: false,
     defaultLanguage: 'id',
@@ -464,7 +470,7 @@ export function ComposerProView({
       matrix, copyStrategy, globalCaption, dryRunScenario,
       files: Object.fromEntries(mediaItems.map((media) => [media.id, media.file])),
       ...(liveAccount && youtubeChannel && {
-        liveYouTube: { accountId: liveAccount.id, channelId: youtubeChannel.id, handle: youtubeChannel.handle, madeForKids: ytMeta.selfDeclaredMadeForKids }
+        liveYouTube: { accountId: liveAccount.id, channelId: youtubeChannel.id, handle: youtubeChannel.handle, madeForKids: ytMeta.selfDeclaredMadeForKids, privacy: ytMeta.privacyStatus }
       }),
       ...(scheduleLater && scheduleValid && { schedule: { at: scheduleTime, gapMs: gapMinutes * 60_000 } })
     });
@@ -516,7 +522,7 @@ export function ComposerProView({
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30">
           <FlaskConical className="w-3.5 h-3.5" />
-          {liveYouTube ? 'YouTube asli (Private), lainnya simulasi' : defaultDryRunMode ? 'Mode simulasi: tidak ada yang terbit' : 'Publikasi live belum tersedia'}
+          {liveYouTube ? `YouTube asli (${PRIVACY_LABEL[ytMeta.privacyStatus]}), lainnya simulasi` : defaultDryRunMode ? 'Mode simulasi: tidak ada yang terbit' : 'Publikasi live belum tersedia'}
         </span>
       </header>
 
@@ -1402,7 +1408,7 @@ export function ComposerProView({
                   >
                     <option value="public">Public</option>
                     <option value="unlisted">Unlisted</option>
-                    <option value="private">Private / Terjadwal</option>
+                    <option value="private">Private</option>
                   </select>
                   <input
                     type="text"
@@ -1480,9 +1486,24 @@ export function ComposerProView({
             {liveAccount && (
               <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-800 dark:text-amber-200 space-y-1">
                 <p className="font-semibold">Upload asli ke YouTube: {liveAccount.displayName}</p>
-                <p>
-                  {liveProblem ?? `Selalu Private apa pun pilihan privasinya. Audiens: ${ytMeta.selfDeclaredMadeForKids ? 'dibuat untuk anak-anak' : 'tidak dibuat untuk anak-anak'}. Akun demo tetap simulasi.`}
-                </p>
+                {liveProblem ? <p>{liveProblem}</p> : (
+                  <>
+                    <label className="flex items-center gap-2 pt-1">
+                      Siapa yang bisa melihat
+                      <select
+                        value={ytMeta.privacyStatus}
+                        onChange={(e) => setYtMeta((p) => ({ ...p, privacyStatus: e.target.value as YouTubeMetadata['privacyStatus'] }))}
+                        className="rounded-lg bg-field border border-tint/10 px-2 py-1 text-body"
+                      >
+                        <option value="private">Private (cuma kamu)</option>
+                        <option value="unlisted">Unlisted (yang punya link)</option>
+                        <option value="public">Public (semua orang)</option>
+                      </select>
+                    </label>
+                    {ytMeta.privacyStatus === 'public' && <p className="font-semibold">Video akan langsung tayang ke publik begitu terupload.</p>}
+                    <p>Audiens: {ytMeta.selfDeclaredMadeForKids ? 'dibuat untuk anak-anak' : 'tidak dibuat untuk anak-anak'}. Akun demo tetap simulasi.</p>
+                  </>
+                )}
               </div>
             )}
 

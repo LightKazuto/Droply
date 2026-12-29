@@ -75,10 +75,10 @@ export function YouTubePilotPanel({ serverUrl, onChanged }: Props) {
           <h2 id="youtube-connection-title" className="text-base font-semibold text-strong">YouTube</h2>
           <p className="mt-1 text-sm text-muted">
             {channel
-              ? <>Terhubung ke <strong className="text-strong">{channel.name}</strong> {channel.handle}. Pilih akun ini di Buat postingan untuk upload asli (Private).</>
+              ? <>Terhubung ke <strong className="text-strong">{channel.name}</strong> {channel.handle}. Pilih akun ini di Buat postingan untuk upload asli.</>
               : ready === false
                 ? 'Jalankan droply-server dengan uji YouTube aktif dan kredensial Google.'
-                : 'Hubungkan channel untuk upload asli. Video dikirim sebagai Private.'}
+                : 'Hubungkan channel untuk upload asli. Privasinya dipilih saat membuat postingan.'}
           </p>
         </div>
         {channel ? (

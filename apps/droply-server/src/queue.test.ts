@@ -121,15 +121,15 @@ test('draf menyimpan video, bisa dijadwalkan, dan batal jadwal tidak menghapusny
 
 test('target live diupload sekali; hasil tidak pasti menunggu konfirmasi', async () => {
   const dir = tempDir();
-  const live = { channelId: 'UC1', madeForKids: false, mimeType: 'video/mp4' as const };
+  const live = { channelId: 'UC1', madeForKids: false, privacy: 'unlisted' as const, mimeType: 'video/mp4' as const };
   const base = job(1_000);
   const liveJob: QueueJob = { ...base, targets: [{ ...base.targets[0]!, title: 'Judul', live }] };
   const calls: string[] = [];
   let outcome: Error | null = new PilotError('LIVE_STATUS_UNKNOWN', 'x');
   const queue = await ScheduleQueue.open(memoryDb(), createMediaStore(dir), async (input) => {
-    calls.push(`${input.title}:${input.file.type}:${input.file.size}`);
+    calls.push(`${input.title}:${input.file.type}:${input.file.size}:${input.privacy}`);
     if (outcome) throw outcome;
-    return { videoId: 'abcdefghijk' };
+    return { videoId: 'abcdefghijk', privacy: 'unlisted' };
   });
   const run = async () => { await queue.tick(1_000); await queue.idle(); };
 
@@ -150,8 +150,8 @@ test('target live diupload sekali; hasil tidak pasti menunggu konfirmasi', async
   await queue.runNow('tgt_1', 1_000);
   await run();
   const [done] = await queue.list();
-  assert.deepEqual([done!.status, done!.videoId, done!.error], ['succeeded', 'abcdefghijk', null]);
-  assert.equal(calls[2], 'Judul:video/mp4:4');
+  assert.deepEqual([done!.status, done!.videoId, done!.privacy, done!.error], ['succeeded', 'abcdefghijk', 'unlisted', null]);
+  assert.equal(calls[2], 'Judul:video/mp4:4:unlisted');
   assert.equal(mediaCount(dir), 0);
   await queue.close();
   fs.rmSync(dir, { recursive: true, force: true });

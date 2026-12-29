@@ -62,8 +62,11 @@ function sessionUrl(value: string | null): URL {
 
 export async function uploadPrivateVideo(input: {
   file: Blob; title: string; description: string; madeForKids: boolean; accessToken: string; signal?: AbortSignal; maxBytes?: number;
+  /** Default private; endpoint pilot tidak pernah mengisinya. */
+  privacy?: 'private' | 'unlisted' | 'public';
 }, fetcher: typeof fetch = fetch) {
   const mime = input.file.type;
+  const privacy = input.privacy ?? 'private';
   const signal = input.signal ?? AbortSignal.timeout(180_000);
   const maxBytes = input.maxBytes ?? MAX_PILOT_BYTES;
   if (!['video/mp4', 'video/quicktime'].includes(mime) || input.file.size < 1 || input.file.size > maxBytes) {
@@ -80,7 +83,7 @@ export async function uploadPrivateVideo(input: {
       headers: { Authorization: authorization, 'Content-Type': 'application/json; charset=utf-8',
         'X-Upload-Content-Type': mime, 'X-Upload-Content-Length': String(input.file.size) },
       body: JSON.stringify({ snippet: { title, description: input.description, categoryId: '22' },
-        status: { privacyStatus: 'private', selfDeclaredMadeForKids: input.madeForKids } })
+        status: { privacyStatus: privacy, selfDeclaredMadeForKids: input.madeForKids } })
     });
   } catch { throw new PilotError('PILOT_INIT_FAILED', 'Sesi upload tidak bisa dibuka. Belum ada byte video yang dikirim.'); }
   if (!init.ok) {
@@ -98,8 +101,11 @@ export async function uploadPrivateVideo(input: {
     });
     if (!upload.ok) { await upload.body?.cancel(); throw new Error(); }
     const data = await upload.json() as { id?: string; status?: { privacyStatus?: string } };
-    if (!data?.id || !/^[A-Za-z0-9_-]{11}$/.test(data.id) || data.status?.privacyStatus !== 'private') throw new Error();
-    return { videoId: data.id };
+    if (!data?.id || !/^[A-Za-z0-9_-]{11}$/.test(data.id) || !['private', 'unlisted', 'public'].includes(data.status?.privacyStatus ?? '')) throw new Error();
+    const actual = data.status!.privacyStatus!;
+    // Lebih terbuka dari yang diminta tidak boleh dianggap sukses. Lebih tertutup (dikunci YouTube) tetap terupload.
+    if (privacy === 'private' && actual !== 'private') throw new Error();
+    return { videoId: data.id, privacy: actual };
   } catch {
     throw new PilotError('LIVE_STATUS_UNKNOWN', 'Status upload belum pasti. Periksa YouTube Studio sebelum mencoba lagi.');
   }

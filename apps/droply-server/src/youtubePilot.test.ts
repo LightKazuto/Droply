@@ -114,3 +114,23 @@ test('OAuth callback exchanges into a local session and uploads one private vide
   assert.equal((await app.request('/pilot/youtube/upload', { method: 'POST', headers, body: form })).status, 401);
   assert.equal(calls.length, 4);
 });
+
+test('privasi mengikuti pilihan, dan permintaan private tidak boleh berakhir lebih terbuka', async () => {
+  const run = async (privacy: 'private' | 'public' | undefined, returned: string) => {
+    let sent = '';
+    const fetcher = (async (_url: unknown, init: RequestInit) => {
+      if (init.method === 'POST') {
+        sent = JSON.parse(String(init.body)).status.privacyStatus;
+        return new Response(null, { headers: { Location: 'https://www.googleapis.com/upload/youtube/v3/videos?upload_id=1' } });
+      }
+      return Response.json({ id: 'abcdefghijk', status: { privacyStatus: returned } });
+    }) as typeof fetch;
+    const result = await uploadPrivateVideo({ file: new Blob(['x'], { type: 'video/mp4' }), title: 't', description: '', madeForKids: false, accessToken: 'a', privacy }, fetcher);
+    return [sent, result.privacy];
+  };
+  assert.deepEqual(await run(undefined, 'private'), ['private', 'private']);
+  assert.deepEqual(await run('public', 'public'), ['public', 'public']);
+  assert.deepEqual(await run('public', 'private'), ['public', 'private']);
+  await assert.rejects(run('private', 'public'), /belum pasti/);
+});
+

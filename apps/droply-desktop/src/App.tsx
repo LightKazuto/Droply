@@ -197,6 +197,7 @@ export function App() {
           return { ...t, status: next.status, progress: next.progress, scheduledAt,
             ...(t.live && {
               lastErrorMessage: error,
+              livePrivacy: next.privacy ?? null,
               remotePostUrl: next.videoId ? `https://studio.youtube.com/video/${next.videoId}/edit` : null
             }),
             bytesUploaded: Math.round((t.totalBytes ?? 0) * next.progress / 100),
@@ -259,7 +260,7 @@ export function App() {
     return targets.map((t): DesktopPostTargetRecord => t.accountId !== live.accountId ? t : {
       ...t, publishMode: 'DIRECT_POST', accountHandle: live.handle,
       firstCommentStatus: t.firstCommentText ? 'manual_required' : 'none',
-      live: { channelId: live.channelId, madeForKids: live.madeForKids }
+      live: { channelId: live.channelId, madeForKids: live.madeForKids, privacy: live.privacy }
     });
   };
 
@@ -319,7 +320,7 @@ export function App() {
         : `${targets.length} postingan dijadwalkan di server (simulasi).`);
       return;
     }
-    showToast(liveCount ? `${liveCount} video dikirim ke YouTube (Private).` : `Simulasi dimulai untuk ${targets.length} target.`);
+    showToast(liveCount ? `${liveCount} video dikirim ke YouTube.` : `Simulasi dimulai untuk ${targets.length} target.`);
 
     targets.filter((t) => !t.serverJob).forEach((target) => {
       void executeOrchestratorTarget(target, payload.dryRunScenario);

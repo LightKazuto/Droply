@@ -64,8 +64,8 @@ export class YouTubeAccount {
     await this.db.query("DELETE FROM youtube_account");
   }
 
-  /** Upload ke channel tersimpan, selalu Private. */
-  async upload(input: { file: Blob; title: string; description: string; madeForKids: boolean; channelId: string }) {
+  /** Upload ke channel tersimpan. Privasi default Private. */
+  async upload(input: { file: Blob; title: string; description: string; madeForKids: boolean; channelId: string; privacy?: "private" | "unlisted" | "public" }) {
     const { rows } = await this.db.query<{ token: string; channelId: string }>(
       `SELECT token, channel_id AS "channelId" FROM youtube_account WHERE id = 'default'`,
     );
