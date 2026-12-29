@@ -19,7 +19,9 @@ export class ProviderConfigError extends Error {
 export function buildAuthorizationPlan(
   platform: Platform,
   config: ServerConfig,
-  providerState: string
+  providerState: string,
+  /** true jika server perlu refresh token untuk upload terjadwal. */
+  offline = !config.youtubePilot
 ): AuthorizationPlan {
   const callbackUrl = `${config.publicBaseUrl}/auth/${platform}/callback`;
 
@@ -39,7 +41,7 @@ export function buildAuthorizationPlan(
       'scope',
       'https://www.googleapis.com/auth/youtube.upload https://www.googleapis.com/auth/youtube.readonly'
     );
-    url.searchParams.set('access_type', config.youtubePilot ? 'online' : 'offline');
+    url.searchParams.set('access_type', offline ? 'offline' : 'online');
     url.searchParams.set('prompt', 'consent');
     url.searchParams.set('state', providerState);
     url.searchParams.set('code_challenge', codeChallenge);

@@ -16,6 +16,7 @@ export interface MediaStore {
   maxVideoBytes: number;
   /** Menyimpan video dan mengembalikan referensinya. */
   save(video: Blob): Promise<string>;
+  read(ref: string): Promise<Blob>;
   remove(ref: string): Promise<void>;
   /** Melempar error jika penyimpanan tidak bisa dipakai. */
   check(): Promise<void>;
@@ -69,6 +70,19 @@ export function createMediaStore(dataDir: string, cloudinaryUrl = ""): MediaStor
           .end(data);
       });
       return PREFIX + publicId;
+    },
+
+    async read(ref) {
+      if (!ref.startsWith(PREFIX)) return new Blob([await fs.promises.readFile(path.join(dir, ref))]);
+      if (!account) throw new Error("Video ada di Cloudinary tetapi CLOUDINARY_URL kosong.");
+      const publicId = ref.slice(PREFIX.length);
+      const info = await cloudinary.api.resource(publicId, { ...account, ...asset }).catch((err: { error?: unknown }) => {
+        throw toError(err?.error ?? err);
+      });
+      const url = cloudinary.utils.private_download_url(publicId, info.format, { ...account, ...asset });
+      const res = await fetch(url, { signal: AbortSignal.timeout(300_000) });
+      if (!res.ok) throw new Error(`Gagal mengunduh video dari Cloudinary (HTTP ${res.status}).`);
+      return res.blob();
     },
 
     async remove(ref) {

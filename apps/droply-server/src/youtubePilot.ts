@@ -14,6 +14,12 @@ export function pilotOrigin(config: ServerConfig, origin: string | undefined): s
   } catch { /* Not a browser origin. */ }
 }
 
+export function metadataProblem(title: string, description: string): string | undefined {
+  if (!title.trim() || Array.from(title.trim()).length > 100) return 'Judul YouTube wajib diisi, maksimal 100 karakter.';
+  if (Buffer.byteLength(description) > 5000) return 'Deskripsi YouTube maksimal 5000 byte.';
+  if (/[<>]/.test(title + description)) return 'YouTube tidak menerima tanda < atau > di judul dan deskripsi.';
+}
+
 export class PilotError extends Error {
   constructor(readonly code: string, message: string) { super(message); }
 }
@@ -55,17 +61,17 @@ function sessionUrl(value: string | null): URL {
 }
 
 export async function uploadPrivateVideo(input: {
-  file: Blob; title: string; description: string; madeForKids: boolean; accessToken: string; signal?: AbortSignal;
+  file: Blob; title: string; description: string; madeForKids: boolean; accessToken: string; signal?: AbortSignal; maxBytes?: number;
 }, fetcher: typeof fetch = fetch) {
   const mime = input.file.type;
   const signal = input.signal ?? AbortSignal.timeout(180_000);
-  if (!['video/mp4', 'video/quicktime'].includes(mime) || input.file.size < 1 || input.file.size > MAX_PILOT_BYTES) {
-    throw new PilotError('PILOT_BAD_MEDIA', 'Pilih video MP4 atau MOV dengan ukuran maksimal 50 MB.');
+  const maxBytes = input.maxBytes ?? MAX_PILOT_BYTES;
+  if (!['video/mp4', 'video/quicktime'].includes(mime) || input.file.size < 1 || input.file.size > maxBytes) {
+    throw new PilotError('PILOT_BAD_MEDIA', `Pilih video MP4 atau MOV dengan ukuran maksimal ${maxBytes / 1024 / 1024} MB.`);
   }
   const title = input.title.trim();
-  if (!title || Array.from(title).length > 100 || Buffer.byteLength(input.description) > 5000 || /[<>]/.test(title + input.description)) {
-    throw new PilotError('PILOT_BAD_METADATA', 'Periksa judul dan deskripsi. YouTube tidak menerima tanda < atau >.');
-  }
+  const problem = metadataProblem(title, input.description);
+  if (problem) throw new PilotError('PILOT_BAD_METADATA', problem);
   const authorization = `Bearer ${input.accessToken}`;
   let init: Response;
   try {

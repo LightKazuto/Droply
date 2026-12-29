@@ -13,7 +13,7 @@ import {
 } from './components/ComposerProView';
 import { AccountsView } from './components/AccountsView';
 import { YouTubePilotPanel } from './components/YouTubePilotPanel';
-import { getLocalPilotUrl, YOUTUBE_CALLBACK } from './lib/youtubePilot';
+import { getLocalPilotUrl, YOUTUBE_CALLBACK, getSavedChannel } from './lib/youtubePilot';
 import { MentionVaultView } from './components/MentionVaultView';
 import { QueueHistoryView } from './components/QueueHistoryView';
 import { SettingsLicenseView } from './components/SettingsLicenseView';
@@ -64,6 +64,17 @@ export function App() {
   useEffect(() => {
     saveSettings(settings);
   }, [settings]);
+
+  const [youtubeChannel, setYoutubeChannel] = useState<{ id: string; name: string; handle: string } | null>(null);
+  // Dibaca ulang saat tab berpindah, karena channel bisa dihubungkan atau diputus di tab Akun.
+  useEffect(() => {
+    if (!pilotUrl) return setYoutubeChannel(null);
+    let current = true;
+    getSavedChannel(pilotUrl)
+      .then((channel) => { if (current) setYoutubeChannel(channel); })
+      .catch(() => { if (current) setYoutubeChannel(null); });
+    return () => { current = false; };
+  }, [pilotUrl, activeTab]);
 
   const showToast = useCallback((message: string) => {
     setToast(message);
@@ -167,9 +178,15 @@ export function App() {
               lastErrorMessage: 'Jadwal tidak ditemukan di server.', updatedAt: Date.now() };
           }
           const scheduledAt = next.status === 'draft' ? undefined : next.scheduledAt;
-          if (next.status === t.status && next.progress === t.progress && scheduledAt === t.scheduledAt) return t;
+          const error = next.error ?? null;
+          if (next.status === t.status && next.progress === t.progress && scheduledAt === t.scheduledAt
+            && (!t.live || error === (t.lastErrorMessage ?? null))) return t;
           const done = next.status === 'succeeded';
           return { ...t, status: next.status, progress: next.progress, scheduledAt,
+            ...(t.live && {
+              lastErrorMessage: error,
+              remotePostUrl: next.videoId ? `https://studio.youtube.com/video/${next.videoId}/edit` : null
+            }),
             bytesUploaded: Math.round((t.totalBytes ?? 0) * next.progress / 100),
             attempts: done ? 1 : t.attempts, completedAt: done ? Date.now() : null, updatedAt: Date.now() };
         })
@@ -211,7 +228,8 @@ export function App() {
     try {
       // Urutan posts sama dengan urutan slot, jadi file bisa dipasangkan lewat indeks.
       const videos = posts.map((post, i) => ({ postId: post.id, file: payload.files[payload.matrix.slots[i]!.id] }));
-      await submitSchedule(settings.serverUrl, posts, targets, videos, draft);
+      const used = new Set(targets.map((t) => t.postId));
+      await submitSchedule(settings.serverUrl, posts.filter((p) => used.has(p.id)), targets, videos.filter((v) => used.has(v.postId)), draft);
       return true;
     } catch (err) {
       showToast((err as Error).message);
@@ -222,8 +240,21 @@ export function App() {
     }
   };
 
+  // Target YouTube ditandai "asli" jika pengguna mencentangnya di Composer.
+  const markLive = (payload: ComposerProSubmitPayload, targets: DesktopPostTargetRecord[]): DesktopPostTargetRecord[] => {
+    const live = payload.liveYouTube;
+    if (!live) return targets;
+    return targets.map((t): DesktopPostTargetRecord => t.platform !== 'youtube' ? t : {
+      ...t, publishMode: 'DIRECT_POST', accountHandle: live.handle,
+      firstCommentStatus: t.firstCommentText ? 'manual_required' : 'none',
+      live: { channelId: live.channelId, madeForKids: live.madeForKids }
+    });
+  };
+
   const handleSaveDraft = async (payload: ComposerProSubmitPayload) => {
-    const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'draft');
+    const records = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'draft');
+    const posts = records.posts;
+    const targets = markLive(payload, records.targets);
     if (!(await sendToServer(payload, posts, targets, true))) return;
     setDb((prev) => ({
       ...prev,
@@ -237,7 +268,7 @@ export function App() {
   const handleScheduleDraft = async (targetIds: string[], at: number) => {
     try {
       for (const id of targetIds) await scheduleServerTarget(settings.serverUrl, id, at);
-      showToast('Draf dijadwalkan (simulasi).');
+      showToast('Draf dijadwalkan.');
     } catch (err) {
       showToast((err as Error).message);
     }
@@ -250,21 +281,32 @@ export function App() {
   };
 
   const handleSubmitBatch = async (payload: ComposerProSubmitPayload) => {
-    const { posts, targets } = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'queued', payload.schedule);
-    if (payload.schedule && !(await sendToServer(payload, posts, targets))) return;
+    const records = createBatchRecords(payload.matrix, payload.globalCaption, payload.copyStrategy, 'queued', payload.schedule);
+    const posts = records.posts;
+    const now = Date.now();
+    // Terjadwal: semua lewat server. Langsung: hanya upload asli yang lewat server, sisanya simulasi di aplikasi.
+    const targets = markLive(payload, records.targets).map((t): DesktopPostTargetRecord =>
+      payload.schedule ? { ...t, serverJob: true }
+        : t.live ? { ...t, serverJob: true, status: 'scheduled', scheduledAt: now }
+        : t);
+    const serverTargets = targets.filter((t) => t.serverJob);
+    if (serverTargets.length && !(await sendToServer(payload, posts, serverTargets))) return;
     setDb((prev) => ({
       ...prev,
       posts: [...posts, ...prev.posts],
-      postTargets: [...(payload.schedule ? targets.map((t) => ({ ...t, serverJob: true })) : targets), ...prev.postTargets]
+      postTargets: [...targets, ...prev.postTargets]
     }));
     setActiveTab('queue');
+    const liveCount = targets.filter((t) => t.live).length;
     if (payload.schedule) {
-      showToast(`${targets.length} postingan dijadwalkan di server (simulasi).`);
+      showToast(liveCount
+        ? `${targets.length} postingan dijadwalkan. ${liveCount} upload asli ke YouTube.`
+        : `${targets.length} postingan dijadwalkan di server (simulasi).`);
       return;
     }
-    showToast(`Simulasi dimulai untuk ${targets.length} target.`);
+    showToast(liveCount ? `${liveCount} video dikirim ke YouTube (Private).` : `Simulasi dimulai untuk ${targets.length} target.`);
 
-    targets.forEach((target) => {
+    targets.filter((t) => !t.serverJob).forEach((target) => {
       void executeOrchestratorTarget(target, payload.dryRunScenario);
     });
   };
@@ -479,6 +521,7 @@ export function App() {
               onSaveDraft={handleSaveDraft}
               onSubmitBatch={(payload) => void handleSubmitBatch(payload)}
               isSubmitting={isSubmitting}
+              youtubeChannel={youtubeChannel}
               onGoToAccounts={() => setActiveTab('accounts')}
               onGoToVault={() => setActiveTab('vault')}
               onChangePreferredAiModel={(model) =>

@@ -6,6 +6,8 @@ export interface ServerTarget {
   status: TargetStatus;
   scheduledAt: number;
   progress: number;
+  error?: string | null;
+  videoId?: string | null;
 }
 
 async function call<T>(serverUrl: string, path: string, init?: RequestInit): Promise<T> {
@@ -26,13 +28,18 @@ export async function submitSchedule(
   draft = false
 ): Promise<void> {
   const form = new FormData();
+  const mimeOf = (postId: string) => {
+    const file = videos.find((v) => v.postId === postId)?.file;
+    return file?.type || (file?.name.toLowerCase().endsWith('.mov') ? 'video/quicktime' : 'video/mp4');
+  };
   form.set('job', JSON.stringify({
     draft,
     posts: posts.map((p) => ({ id: p.id, videoFileName: p.videoFileName })),
     targets: targets.map((t) => ({
       id: t.id, postId: t.postId, platform: t.platform, accountHandle: t.accountHandle ?? '',
       scheduledAt: Math.round(t.scheduledAt ?? Date.now()), totalBytes: t.totalBytes ?? 0,
-      title: t.resolvedTitle ?? '', caption: t.resolvedCaption ?? '', firstComment: t.firstCommentText ?? ''
+      title: t.resolvedTitle ?? '', caption: t.resolvedCaption ?? '', firstComment: t.firstCommentText ?? '',
+      live: t.live ? { ...t.live, mimeType: mimeOf(t.postId) } : undefined
     }))
   }));
   for (const video of videos) if (video.file) form.set(`video:${video.postId}`, video.file);

@@ -1,5 +1,6 @@
 /**
- * Antrean jadwal di server (PostgreSQL biasa atau Neon). Masih SIMULASI: tidak ada API platform yang dipanggil.
+ * Antrean jadwal di server (PostgreSQL biasa atau Neon). Simulasi, kecuali target YouTube dengan `live`
+ * yang benar-benar diupload (selalu Private).
  * Hanya untuk SATU instance server per database: hasil query di-cache. Video disimpan lewat MediaStore (lihat media.ts).
  */
 import { Hono } from "hono";
@@ -9,6 +10,7 @@ import pg from "pg";
 import { z } from "zod";
 import { PLATFORMS, type Platform } from "@droply/contracts";
 import type { MediaStore } from "./media.js";
+import { metadataProblem, PilotError } from "./youtubePilot.js";
 
 export const MAX_QUEUE_BYTES = 200 * 1024 * 1024;
 /** Jadwal yang telat lebih dari ini (mis. server mati) tidak dijalankan otomatis. */
@@ -34,6 +36,14 @@ const JOB_SCHEMA = z.object({
         title: z.string().max(500),
         caption: z.string().max(10_000),
         firstComment: z.string().max(10_000),
+        /** Upload sungguhan; hanya YouTube. */
+        live: z
+          .object({
+            channelId: z.string().min(1).max(100),
+            madeForKids: z.boolean(),
+            mimeType: z.enum(["video/mp4", "video/quicktime"]),
+          })
+          .optional(),
       }),
     )
     .min(1)
@@ -48,6 +58,7 @@ export type QueueStatus =
   | "scheduled"
   | "processing"
   | "succeeded"
+  | "failed"
   | "needs_confirmation";
 
 export interface QueueTarget {
@@ -55,7 +66,15 @@ export interface QueueTarget {
   status: QueueStatus;
   scheduledAt: number;
   progress: number;
+  error?: string | null;
+  videoId?: string | null;
 }
+
+export type Publisher = (input: {
+  file: Blob; title: string; description: string; madeForKids: boolean; channelId: string;
+}) => Promise<{ videoId: string }>;
+
+const UNKNOWN_UPLOAD = "Status upload belum pasti. Periksa YouTube Studio sebelum menjalankan lagi.";
 
 export interface Sql {
   query<T>(text: string, params?: unknown[]): Promise<{ rows: T[] }>;
@@ -114,17 +133,20 @@ export class ScheduleQueue {
   private cache: QueueTarget[] | null = null;
   private nextWorkAt = 0;
   private ticking = false;
+  /** Upload sungguhan yang sedang berjalan. */
+  private readonly uploads = new Set<Promise<void>>();
 
   private constructor(
     private readonly db: Database,
     private readonly media: MediaStore,
+    private readonly publish?: Publisher,
   ) {}
 
   get maxVideoBytes(): number {
     return this.media.maxVideoBytes;
   }
 
-  static async open(db: Database, media: MediaStore): Promise<ScheduleQueue> {
+  static async open(db: Database, media: MediaStore, publish?: Publisher): Promise<ScheduleQueue> {
     await db.query(
       "CREATE TABLE IF NOT EXISTS queue_posts (id TEXT PRIMARY KEY, video_name TEXT NOT NULL, media_file TEXT)",
     );
@@ -134,9 +156,14 @@ export class ScheduleQueue {
     )`);
     // Proses yang terpotong saat server mati hasilnya tidak diketahui, jadi jangan diulang otomatis.
     await db.query(
+      `UPDATE queue_targets SET payload = payload || jsonb_build_object('error', $1::text)
+       WHERE status = 'processing' AND payload->'live' IS NOT NULL`,
+      [UNKNOWN_UPLOAD],
+    );
+    await db.query(
       "UPDATE queue_targets SET status = 'needs_confirmation', progress = 0 WHERE status = 'processing'",
     );
-    const queue = new ScheduleQueue(db, media);
+    const queue = new ScheduleQueue(db, media, publish);
     // Coba lagi penghapusan video yang sebelumnya gagal (mis. internet mati).
     const leftover = await db.query<{ id: string }>("SELECT id FROM queue_posts WHERE media_file IS NOT NULL");
     for (const { id } of leftover.rows) await queue.cleanup(id);
@@ -182,7 +209,8 @@ export class ScheduleQueue {
   async list(): Promise<QueueTarget[]> {
     if (this.cache) return this.cache;
     const { rows } = await this.db.query<QueueTarget>(
-      'SELECT id, status, scheduled_at AS "scheduledAt", progress FROM queue_targets ORDER BY scheduled_at',
+      `SELECT id, status, scheduled_at AS "scheduledAt", progress, payload->>'error' AS error, payload->>'videoId' AS "videoId"
+       FROM queue_targets ORDER BY scheduled_at`,
     );
     // BIGINT dikembalikan sebagai string oleh driver pg.
     this.cache = rows.map((r) => ({ ...r, scheduledAt: Number(r.scheduledAt) }));
@@ -191,7 +219,7 @@ export class ScheduleQueue {
 
   async runNow(id: string, now = Date.now()): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query(
-      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1 WHERE id = $2 AND status IN ('scheduled', 'needs_confirmation') RETURNING id",
+      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1, payload = payload - 'error' WHERE id = $2 AND status IN ('scheduled', 'needs_confirmation', 'failed') RETURNING id",
       [now, id],
     );
     if (!rows.length) return this.refusal(id);
@@ -202,7 +230,7 @@ export class ScheduleQueue {
   /** Menjadwalkan draf, atau mengganti jam jadwal yang belum jalan. */
   async schedule(id: string, at: number): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query(
-      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1 WHERE id = $2 AND status IN ('draft', 'scheduled', 'needs_confirmation') RETURNING id",
+      "UPDATE queue_targets SET status = 'scheduled', scheduled_at = $1, payload = payload - 'error' WHERE id = $2 AND status IN ('draft', 'scheduled', 'needs_confirmation', 'failed') RETURNING id",
       [at, id],
     );
     if (!rows.length) return this.refusal(id);
@@ -213,7 +241,7 @@ export class ScheduleQueue {
   /** Batal jadwal: kembali jadi draf, video tetap disimpan. */
   async unschedule(id: string): Promise<"ok" | "missing" | "busy"> {
     const { rows } = await this.db.query(
-      "UPDATE queue_targets SET status = 'draft' WHERE id = $1 AND status IN ('draft', 'scheduled', 'needs_confirmation') RETURNING id",
+      "UPDATE queue_targets SET status = 'draft', payload = payload - 'error' WHERE id = $1 AND status IN ('draft', 'scheduled', 'needs_confirmation', 'failed') RETURNING id",
       [id],
     );
     if (!rows.length) return this.refusal(id);
@@ -248,19 +276,28 @@ export class ScheduleQueue {
       const finished = await this.db.query<{ postId: string; status: QueueStatus }>(
         `UPDATE queue_targets SET progress = LEAST(100, progress + 34),
            status = CASE WHEN progress + 34 >= 100 THEN 'succeeded' ELSE 'processing' END
-         WHERE status = 'processing' RETURNING post_id AS "postId", status`,
+         WHERE status = 'processing' AND payload->'live' IS NULL RETURNING post_id AS "postId", status`,
       );
       const late = await this.db.query(
         "UPDATE queue_targets SET status = 'needs_confirmation' WHERE status = 'scheduled' AND scheduled_at < $1 RETURNING id",
         [now - LATE_LIMIT_MS],
       );
-      const started = await this.db.query(
-        "UPDATE queue_targets SET status = 'processing', progress = 0 WHERE status = 'scheduled' AND scheduled_at <= $1 RETURNING id",
+      const started = await this.db.query<{ id: string; postId: string; payload: QueueJob["targets"][number] }>(
+        `UPDATE queue_targets SET status = 'processing', progress = 0 WHERE status = 'scheduled' AND scheduled_at <= $1
+         RETURNING id, post_id AS "postId", payload`,
         [now],
       );
       if (finished.rows.length || late.rows.length || started.rows.length) this.cache = null;
       for (const postId of new Set(finished.rows.filter((r) => r.status === "succeeded").map((r) => r.postId)))
         await this.cleanup(postId);
+      // Upload berjalan di latar belakang supaya jadwal lain tidak ikut tertahan.
+      for (const row of started.rows) {
+        if (!row.payload.live) continue;
+        const upload: Promise<void> = this.uploadLive(row)
+          .catch((err: Error) => console.error("[droply-server] gagal mencatat hasil upload:", err.message))
+          .finally(() => this.uploads.delete(upload));
+        this.uploads.add(upload);
+      }
       const next = await this.db.query<{ running: number; due: string | null }>(
         `SELECT COUNT(*) FILTER (WHERE status = 'processing')::int AS running,
            MIN(scheduled_at) FILTER (WHERE status = 'scheduled') AS due FROM queue_targets`,
@@ -274,6 +311,52 @@ export class ScheduleQueue {
     } finally {
       this.ticking = false;
     }
+  }
+
+  private async uploadLive(row: { id: string; postId: string; payload: QueueJob["targets"][number] }): Promise<void> {
+    const { payload } = row;
+    let status: QueueStatus = "succeeded";
+    let extra: { videoId?: string; error?: string };
+    try {
+      if (!this.publish) throw new PilotError("PILOT_DISABLED", "Upload YouTube belum aktif di server.");
+      const post = await this.db.query<{ file: string | null }>(
+        "SELECT media_file AS file FROM queue_posts WHERE id = $1",
+        [row.postId],
+      );
+      const ref = post.rows[0]?.file;
+      if (!ref) throw new PilotError("PILOT_BAD_MEDIA", "Video tidak ditemukan di server.");
+      let video: Blob;
+      try {
+        video = await this.media.read(ref);
+      } catch (err) {
+        console.error("[droply-server] gagal membaca video:", (err as Error).message);
+        throw new PilotError("PILOT_BAD_MEDIA", "Server gagal mengambil video dari penyimpanan.");
+      }
+      const result = await this.publish({
+        file: new Blob([video], { type: payload.live!.mimeType }),
+        title: payload.title,
+        description: payload.caption,
+        madeForKids: payload.live!.madeForKids,
+        channelId: payload.live!.channelId,
+      });
+      extra = { videoId: result.videoId };
+    } catch (err) {
+      const known = err instanceof PilotError && err.code !== "LIVE_STATUS_UNKNOWN";
+      if (!known) console.error("[droply-server] upload YouTube:", (err as Error).message);
+      status = known ? "failed" : "needs_confirmation";
+      extra = { error: known ? (err as Error).message : UNKNOWN_UPLOAD };
+    }
+    await this.db.query(
+      "UPDATE queue_targets SET status = $1, progress = $2, payload = payload || $3::jsonb WHERE id = $4",
+      [status, status === "succeeded" ? 100 : 0, JSON.stringify(extra), row.id],
+    );
+    this.changed();
+    if (status === "succeeded") await this.cleanup(row.postId);
+  }
+
+  /** Menunggu upload yang sedang berjalan (dipakai test). */
+  async idle(): Promise<void> {
+    await Promise.all(this.uploads);
   }
 
   /** Hapus video jika tidak ada lagi target yang masih membutuhkannya. */
@@ -362,6 +445,14 @@ export function createQueueRoutes(
         job.targets.some((t) => !postIds.has(t.postId))
       ) {
         return c.json(fail("QUEUE_BAD_JOB", "Data jadwal tidak valid."), 400);
+      }
+      for (const t of job.targets) {
+        if (!t.live) continue;
+        const problem =
+          t.platform !== "youtube" ? "Upload asli baru tersedia untuk YouTube."
+          : !(form.get(`video:${t.postId}`) instanceof Blob) ? "Upload asli butuh file video."
+          : metadataProblem(t.title, t.caption);
+        if (problem) return c.json(fail("QUEUE_BAD_LIVE", problem), 400);
       }
       if (await queue.has(job))
         return c.json(

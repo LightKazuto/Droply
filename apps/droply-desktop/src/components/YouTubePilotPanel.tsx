@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ExternalLink, Lock, Upload } from 'lucide-react';
 import { createServerClient } from '../lib/serverClient';
-import { disconnectPilot, finishPilotLogin, MAX_PILOT_BYTES, startPilotLogin, submitPrivateVideo, type YouTubePilotSession } from '../lib/youtubePilot';
+import { disconnectPilot, disconnectSavedChannel, finishPilotLogin, getSavedChannel, MAX_PILOT_BYTES, startPilotLogin, submitPrivateVideo, type YouTubePilotSession } from '../lib/youtubePilot';
 
 export function YouTubePilotPanel({ serverUrl }: { serverUrl: string }) {
   const [ready, setReady] = useState(false);
@@ -10,6 +10,7 @@ export function YouTubePilotPanel({ serverUrl }: { serverUrl: string }) {
   const [message, setMessage] = useState('');
   const [videoId, setVideoId] = useState<string | null>(null);
   const [verifyStudio, setVerifyStudio] = useState(false);
+  const [saved, setSaved] = useState<YouTubePilotSession['channel'] | null>(null);
   const inFlight = useRef(false);
   const didReadCallback = useRef(false);
 
@@ -28,6 +29,15 @@ export function YouTubePilotPanel({ serverUrl }: { serverUrl: string }) {
       setMessage(err instanceof Error ? err.message : 'Koneksi YouTube tidak berhasil.');
     });
   }, [serverUrl]);
+
+  useEffect(() => {
+    if (!ready) return;
+    let current = true;
+    getSavedChannel(serverUrl)
+      .then((channel) => { if (current) setSaved(channel); })
+      .catch(() => { if (current) setSaved(null); });
+    return () => { current = false; };
+  }, [serverUrl, ready, session]);
 
   async function handleUpload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -95,6 +105,12 @@ export function YouTubePilotPanel({ serverUrl }: { serverUrl: string }) {
         <span className="inline-flex items-center gap-1.5 rounded-md border border-tint/15 px-2 py-1 text-xs text-soft"><Lock size={14} /> Private</span>
       </div>
       {!ready && <p className="text-sm text-muted">Jalankan server lokal dengan pilot aktif dan kredensial OAuth Google untuk menghubungkan akun.</p>}
+      {ready && saved && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-sm">
+          <span>Tersimpan untuk Buat postingan: <strong>{saved.name}</strong></span>
+          <button type="button" className="text-soft underline underline-offset-4" onClick={() => void disconnectSavedChannel(serverUrl).then(() => setSaved(null)).catch(() => setMessage('Gagal memutuskan channel.'))}>Hapus koneksi</button>
+        </div>
+      )}
       {ready && !session && <button type="button" disabled={busy} className="droply-glow-btn rounded-lg px-4 py-2 text-sm font-semibold" onClick={() => void handleConnect()}>Hubungkan YouTube</button>}
       {ready && session && (
         <>

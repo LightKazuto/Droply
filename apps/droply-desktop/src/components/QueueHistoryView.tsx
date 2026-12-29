@@ -241,6 +241,18 @@ export function QueueHistoryView({
       run: () => onDeletePost(post.id)
     });
 
+  // Menjalankan ulang upload asli yang hasilnya tidak pasti bisa membuat video dobel.
+  const askRun = (list: DesktopPostTargetRecord[]) => {
+    const run = () => list.forEach((t) => onRunScheduledNow(t.id));
+    if (!list.some((t) => t.live && t.status === 'needs_confirmation')) return run();
+    setConfirmation({
+      title: 'Sudah cek YouTube Studio?',
+      message: 'Upload sebelumnya mungkin sudah masuk. Kalau dijalankan lagi, videonya bisa dobel.',
+      action: 'Jalankan',
+      run
+    });
+  };
+
   const renderError = (target: DesktopPostTargetRecord) => (
     <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-rose-500/10 border border-rose-500/25 px-3 py-2 text-xs text-rose-700 dark:text-rose-200">
       <span><strong>{accountName(target)}:</strong> {target.lastErrorMessage}</span>
@@ -273,14 +285,14 @@ export function QueueHistoryView({
             </span>
             {!dryRun && (
               <span className="font-bold text-emerald-800 dark:text-emerald-300">
-                {target.publishMode === 'INBOX_DRAFT' ? 'Draf di aplikasi' : 'Posting langsung'}
+                {target.live ? 'Upload asli · Private' : target.publishMode === 'INBOX_DRAFT' ? 'Draf di aplikasi' : 'Posting langsung'}
               </span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-2">
             {WAITING.includes(target.status) && (
               <>
-                <button type="button" onClick={() => onRunScheduledNow(target.id)} className={secondaryButton}>Jalankan</button>
+                <button type="button" onClick={() => askRun([target])} className={secondaryButton}>Jalankan</button>
                 <button type="button" onClick={() => askCancel([target])} className={secondaryButton}>Batalkan</button>
               </>
             )}
@@ -292,6 +304,11 @@ export function QueueHistoryView({
             {dryRun && target.status === 'cancelled' && (
               <button type="button" onClick={() => onResumeTarget(target.id)} className={secondaryButton}>
                 <Play className="w-3 h-3" /> Lanjutkan
+              </button>
+            )}
+            {target.serverJob && target.status === 'failed' && (
+              <button type="button" onClick={() => onRunScheduledNow(target.id)} className={secondaryButton}>
+                <RotateCw className="w-3 h-3" /> Coba lagi
               </button>
             )}
             {dryRun && target.status === 'failed' && target.lastErrorCode !== 'SIMULATION_SNAPSHOT_ERROR' && (
@@ -307,6 +324,12 @@ export function QueueHistoryView({
             {formatBytes(target.bytesUploaded ?? 0)} / {formatBytes(target.totalBytes)}
           </p>
         ) : null}
+
+        {target.remotePostUrl && (
+          <a href={target.remotePostUrl} target="_blank" rel="noopener noreferrer" className="inline-block text-xs font-semibold text-blue-700 dark:text-blue-300 underline">
+            Lihat di YouTube Studio
+          </a>
+        )}
 
         {target.resolvedCaption && <p className="text-xs text-soft whitespace-pre-line">{target.resolvedCaption}</p>}
 
@@ -365,6 +388,9 @@ export function QueueHistoryView({
       ? Math.round(postTargets.reduce((sum, t) => sum + t.progress, 0) / postTargets.length)
       : 0;
     const title = post.title || post.videoFileName || 'Postingan';
+    const serverFailed = postTargets.filter((t) => t.serverJob && t.status === 'failed');
+    const uploading = running.some((t) => t.live);
+    const studioUrl = postTargets.find((t) => t.remotePostUrl)?.remotePostUrl;
     const drafts = postTargets.filter((t) => t.status === 'draft' && t.serverJob);
     const oldDraft = postTargets.some((t) => t.status === 'draft' && !t.serverJob);
     const scheduling = schedulingPostId === post.id && drafts.length > 0;
@@ -402,6 +428,7 @@ export function QueueHistoryView({
                     <span className="sr-only">{accountName(target)}: </span>
                     <PillIcon className={`w-3 h-3 ${target.status === 'uploading' || target.status === 'processing' ? 'animate-spin' : ''}`} />
                     {pill.label}
+                    {target.live ? ' · asli' : ''}
                     {otherTime ? ` · ${formatTime(target.scheduledAt!)}` : ''}
                   </li>
                 );
@@ -426,6 +453,12 @@ export function QueueHistoryView({
           </div>
         )}
 
+        {uploading && <p className="text-xs text-muted">Mengupload ke YouTube… Video besar bisa beberapa menit.</p>}
+        {studioUrl && (
+          <a href={studioUrl} target="_blank" rel="noopener noreferrer" className="inline-block text-xs font-semibold text-blue-700 dark:text-blue-300 underline">
+            Lihat di YouTube Studio
+          </a>
+        )}
         {missed && (
           <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200">
             Jadwal terlewat atau prosesnya terpotong, jadi tidak dijalankan otomatis. Pilih jalankan sekarang atau batalkan.
@@ -450,11 +483,16 @@ export function QueueHistoryView({
           )}
           {waiting.length > 0 && (
             <>
-              <button type="button" onClick={() => waiting.forEach((t) => onRunScheduledNow(t.id))} className={missed ? primaryButton : secondaryButton}>
+              <button type="button" onClick={() => askRun(waiting)} className={missed ? primaryButton : secondaryButton}>
                 <Play className="w-3.5 h-3.5" /> Jalankan sekarang
               </button>
               <button type="button" onClick={() => askCancel(waiting)} className={secondaryButton}>Batalkan jadwal</button>
             </>
+          )}
+          {serverFailed.length > 0 && (
+            <button type="button" onClick={() => serverFailed.forEach((t) => onRunScheduledNow(t.id))} className={primaryButton}>
+              <RotateCw className="w-3.5 h-3.5" /> Coba lagi yang gagal ({serverFailed.length})
+            </button>
           )}
           {retryable.length > 0 && (
             <button type="button" onClick={() => onRetryAllFailed(post.id)} className={primaryButton}>

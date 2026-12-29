@@ -70,6 +70,15 @@ export async function submitPrivateVideo(serverUrl: string, session: YouTubePilo
   }
 }
 
+/** Channel yang disimpan server untuk upload dari Buat postingan. */
+export async function getSavedChannel(serverUrl: string): Promise<YouTubePilotSession['channel'] | null> {
+  return (await request<{ channel: YouTubePilotSession['channel'] | null }>(`${serverUrl}/pilot/youtube/account`, {})).channel;
+}
+
+export async function disconnectSavedChannel(serverUrl: string) {
+  await request(`${serverUrl}/pilot/youtube/account/disconnect`, { method: 'POST' });
+}
+
 export async function disconnectPilot(serverUrl: string, session: YouTubePilotSession) {
   await request(`${serverUrl}/pilot/youtube/disconnect`, { method: 'POST', headers: { Authorization: `Bearer ${session.sessionId}` } });
 }

@@ -35,6 +35,8 @@ export interface DesktopPostTargetRecord extends PostTargetRecord {
   scheduledAt?: number;
   /** true jika jadwal dipegang droply-server, bukan browser. */
   serverJob?: boolean;
+  /** Diisi jika target ini benar-benar diupload (baru YouTube). */
+  live?: { channelId: string; madeForKids: boolean };
   accountDisplayName?: string;
   overrideMode?: OverrideMode;
   resolvedTitle?: string;

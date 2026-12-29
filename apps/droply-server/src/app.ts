@@ -32,6 +32,7 @@ import {
   refreshProviderToken
 } from './providers.js';
 import type { ServerStore } from './store.js';
+import type { YouTubeAccount } from './youtubeAccount.js';
 
 const PLATFORM_SCHEMA = z.enum(PLATFORMS as [Platform, ...Platform[]]);
 
@@ -117,7 +118,7 @@ function createRateLimiter(maxRequests: number, windowMs: number) {
   };
 }
 
-export function createApp(config: ServerConfig, store: ServerStore) {
+export function createApp(config: ServerConfig, store: ServerStore, youtube?: YouTubeAccount) {
   const app = new Hono();
   const pilot = new YouTubePilotSessions();
 
@@ -139,6 +140,12 @@ export function createApp(config: ServerConfig, store: ServerStore) {
     if (!pilotOrigin(config, c.req.header('Origin'))) return c.json(jsonError('PILOT_DISABLED', 'Pilot YouTube hanya tersedia di browser lokal yang diizinkan.'), 403);
     c.header('Cache-Control', 'no-store');
     await next();
+  });
+  // Channel tersimpan untuk upload dari jadwal (hanya ada jika antrean aktif).
+  app.get('/pilot/youtube/account', async (c) => c.json({ channel: (await youtube?.channel()) ?? null }));
+  app.post('/pilot/youtube/account/disconnect', async (c) => {
+    await youtube?.disconnect();
+    return c.json({ disconnected: true });
   });
   app.post('/pilot/youtube/disconnect', (c) => {
     pilot.disconnect(c.req.header('Authorization')?.replace(/^Bearer /, '') ?? '', c.req.header('Origin')!);
@@ -280,7 +287,7 @@ export function createApp(config: ServerConfig, store: ServerStore) {
     const providerState = randomToken(24);
     let plan;
     try {
-      plan = buildAuthorizationPlan(platform, config, providerState);
+      plan = buildAuthorizationPlan(platform, config, providerState, youtube && webOrigin ? true : undefined);
     } catch (err) {
       if (err instanceof ProviderConfigError) {
         return c.json(jsonError('PROVIDER_NOT_CONFIGURED', err.message), 503);
@@ -420,7 +427,11 @@ export function createApp(config: ServerConfig, store: ServerStore) {
       `${record.code}:${record.desktopState}:${platform}`
     );
     if (record.webOrigin) {
-      try { return c.json(pilot.connect(bundle, record.webOrigin)); }
+      try {
+        const session = pilot.connect(bundle, record.webOrigin);
+        await youtube?.save(bundle);
+        return c.json(session);
+      }
       catch (err) {
         if (err instanceof PilotError) return c.json(jsonError(err.code, err.message), 403);
         throw err;

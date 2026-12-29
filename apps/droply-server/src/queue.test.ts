@@ -5,6 +5,8 @@ import path from 'node:path';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';
 import { createMediaStore, type MediaStore } from './media.js';
+import { YouTubeAccount } from './youtubeAccount.js';
+import { PilotError } from './youtubePilot.js';
 import { createQueueRoutes, isNeonUrl, LATE_LIMIT_MS, ScheduleQueue, type Database, type QueueJob } from './queue.js';
 
 const ORIGIN = 'http://localhost:5173';
@@ -117,6 +119,56 @@ test('draf menyimpan video, bisa dijadwalkan, dan batal jadwal tidak menghapusny
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('target live diupload sekali; hasil tidak pasti menunggu konfirmasi', async () => {
+  const dir = tempDir();
+  const live = { channelId: 'UC1', madeForKids: false, mimeType: 'video/mp4' as const };
+  const base = job(1_000);
+  const liveJob: QueueJob = { ...base, targets: [{ ...base.targets[0]!, title: 'Judul', live }] };
+  const calls: string[] = [];
+  let outcome: Error | null = new PilotError('LIVE_STATUS_UNKNOWN', 'x');
+  const queue = await ScheduleQueue.open(memoryDb(), createMediaStore(dir), async (input) => {
+    calls.push(`${input.title}:${input.file.type}:${input.file.size}`);
+    if (outcome) throw outcome;
+    return { videoId: 'abcdefghijk' };
+  });
+  const run = async () => { await queue.tick(1_000); await queue.idle(); };
+
+  await queue.add(liveJob, new Map([['post_1', new Blob(['demo'])]]));
+  await run();
+  await run();
+  assert.deepEqual(await statuses(queue), ['needs_confirmation']);
+  assert.equal(calls.length, 1);
+  assert.equal(mediaCount(dir), 1);
+
+  outcome = new PilotError('PILOT_SESSION_EXPIRED', 'Hubungkan ulang.');
+  await queue.runNow('tgt_1', 1_000);
+  await run();
+  assert.equal((await queue.list())[0]!.error, 'Hubungkan ulang.');
+  assert.deepEqual(await statuses(queue), ['failed']);
+
+  outcome = null;
+  await queue.runNow('tgt_1', 1_000);
+  await run();
+  const [done] = await queue.list();
+  assert.deepEqual([done!.status, done!.videoId, done!.error], ['succeeded', 'abcdefghijk', null]);
+  assert.equal(calls[2], 'Judul:video/mp4:4');
+  assert.equal(mediaCount(dir), 0);
+  await queue.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('refresh token YouTube disimpan terenkripsi', async () => {
+  const db = memoryDb();
+  const account = await YouTubeAccount.open(db, {} as never, Buffer.alloc(32, 7));
+  await account.save({ platform: 'youtube', providerUserId: 'UC1', displayName: 'Ch', handle: '@ch', accessToken: 'a', refreshToken: 'rahasia-refresh', expiresInSec: 3600, scopes: [] });
+  const raw = (await db.query<{ token: string }>('SELECT token FROM youtube_account')).rows[0]!.token;
+  assert.equal(raw.includes('rahasia'), false);
+  assert.deepEqual(await account.channel(), { id: 'UC1', name: 'Ch', handle: '@ch' });
+  await assert.rejects(account.upload({ file: new Blob(), title: 't', description: '', madeForKids: false, channelId: 'UC-lain' }), /tidak terhubung/);
+  await account.disconnect();
+  assert.equal(await account.channel(), null);
+});
+
 test('video yang gagal dihapus dicoba lagi saat server dibuka', async () => {
   const stored = new Set<string>();
   let offline = true;
@@ -124,6 +176,7 @@ test('video yang gagal dihapus dicoba lagi saat server dibuka', async () => {
     name: 'cloudinary',
     maxVideoBytes: 3,
     save: async () => { stored.add('v1'); return 'v1'; },
+    read: async () => new Blob(),
     remove: async (ref) => {
       if (offline) throw new Error('offline');
       stored.delete(ref);

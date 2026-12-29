@@ -9,9 +9,10 @@ async function main() {
   const store = new ServerStore(config.dataFilePath, config.demoLicenseKeys);
   await store.init();
 
-  const app = createApp(config, store);
   let queueActive = false;
   let mediaName = '';
+  let mountQueue: ((app: ReturnType<typeof createApp>) => void) | undefined;
+  let youtube: Parameters<typeof createApp>[2];
   if (config.scheduleQueue && !config.databaseUrl) {
     console.warn('[droply-server] antrean jadwal tidak aktif: isi DATABASE_URL (PostgreSQL atau Neon) di apps/droply-server/.env');
   } else if (config.scheduleQueue) {
@@ -22,9 +23,15 @@ async function main() {
       await media.check().catch((err: Error) => {
         console.warn(`[droply-server] Cloudinary belum bisa dipakai, penjadwalan video akan gagal: ${err.message}`);
       });
-      const queue = await ScheduleQueue.open(openDatabase(config.databaseUrl), media);
+      const db = openDatabase(config.databaseUrl);
+      if (config.youtubePilot) {
+        const { YouTubeAccount } = await import('./youtubeAccount.js');
+        youtube = await YouTubeAccount.open(db, config);
+      }
+      const account = youtube;
+      const queue = await ScheduleQueue.open(db, media, account && ((input) => account.upload(input)));
       mediaName = `, media=${media.name}`;
-      app.route('/queue', createQueueRoutes(queue, config.corsOrigins));
+      mountQueue = (app) => app.route('/queue', createQueueRoutes(queue, config.corsOrigins));
       setInterval(() => {
         queue.tick().catch((err: Error) => console.error('[droply-server] queue error:', err.message));
       }, 1000);
@@ -33,6 +40,9 @@ async function main() {
       console.warn(`[droply-server] antrean jadwal tidak aktif, gagal dibuka: ${(err as Error).message}`);
     }
   }
+
+  const app = createApp(config, store, youtube);
+  mountQueue?.(app);
 
   const hostname = config.youtubePilot || queueActive ? '127.0.0.1' : undefined;
   serve({ fetch: app.fetch, port: config.port, hostname }, (info) => {

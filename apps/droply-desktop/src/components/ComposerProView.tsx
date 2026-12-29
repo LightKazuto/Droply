@@ -66,6 +66,8 @@ export interface ComposerProSubmitPayload {
   schedule?: { at: number; gapMs: number };
   /** File video per id slot, dikirim ke server saat dijadwalkan. */
   files: Record<string, File>;
+  /** Ada jika pengguna mencentang upload asli ke YouTube. */
+  liveYouTube?: { channelId: string; handle: string; madeForKids: boolean };
 }
 
 interface ComposerProViewProps {
@@ -86,6 +88,8 @@ interface ComposerProViewProps {
   onSaveDraft: (payload: ComposerProSubmitPayload) => void;
   onSubmitBatch: (payload: ComposerProSubmitPayload) => void;
   isSubmitting: boolean;
+  /** Channel YouTube yang tersimpan di server, jika ada. */
+  youtubeChannel: { id: string; name: string; handle: string } | null;
   onGoToAccounts: () => void;
   onGoToVault: () => void;
   onChangePreferredAiModel?: (model: string) => void;
@@ -120,6 +124,7 @@ const SPINTAX_SNIPPETS = [
 ] as const;
 
 export function ComposerProView({
+  youtubeChannel,
   workspaces,
   accounts,
   mentionContacts,
@@ -147,6 +152,7 @@ export function ComposerProView({
   const [step, setStep] = useState(1);
   const [scheduleLater, setScheduleLater] = useState(false);
   const [scheduleAt, setScheduleAt] = useState('');
+  const [liveWanted, setLiveWanted] = useState(false);
   const [gapMinutes, setGapMinutes] = useState(0);
   // Langkah yang sudah dilewati lewat tombol "Lanjut".
   const [passedSteps, setPassedSteps] = useState<number[]>([]);
@@ -457,6 +463,9 @@ export function ComposerProView({
     action({
       matrix, copyStrategy, globalCaption, dryRunScenario,
       files: Object.fromEntries(mediaItems.map((media) => [media.id, media.file])),
+      ...(liveYouTube && youtubeChannel && {
+        liveYouTube: { channelId: youtubeChannel.id, handle: youtubeChannel.handle, madeForKids: ytMeta.selfDeclaredMadeForKids }
+      }),
       ...(scheduleLater && scheduleValid && { schedule: { at: scheduleTime, gapMs: gapMinutes * 60_000 } })
     });
   };
@@ -471,6 +480,17 @@ export function ComposerProView({
       v.key.includes(autocompleteQuery) || v.label.toLowerCase().includes(autocompleteQuery)
   );
 
+  const youtubeAccounts = selectedAccounts.filter((a) => a.platform === 'youtube').length;
+  const liveBlocker = !youtubeChannel
+    ? 'Belum ada channel tersimpan. Hubungkan YouTube di tab Akun.'
+    : youtubeAccounts > 1
+      ? 'Pilih satu akun YouTube saja supaya video tidak terupload dua kali.'
+      : !mediaItems.length || !mediaItems.every((m) => /\.(mp4|mov)$/i.test(m.file.name))
+        ? 'Butuh file video MP4 atau MOV.'
+        : mediaItems.some((m) => m.file.size > 100 * 1024 * 1024)
+          ? 'Video maksimal 100 MB.'
+          : null;
+  const liveYouTube = liveWanted && youtubeAccounts === 1 && !liveBlocker;
   const hasBlockers = !matrix || matrix.hasBlockers;
   const scheduleTime = Date.parse(scheduleAt);
   const scheduleValid = scheduleTime > Date.now();
@@ -496,7 +516,7 @@ export function ComposerProView({
         </div>
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-full border bg-amber-500/15 text-amber-800 dark:text-amber-200 border-amber-500/30">
           <FlaskConical className="w-3.5 h-3.5" />
-          {defaultDryRunMode ? 'Mode simulasi: tidak ada yang terbit' : 'Publikasi live belum tersedia'}
+          {liveYouTube ? 'YouTube asli (Private), lainnya simulasi' : defaultDryRunMode ? 'Mode simulasi: tidak ada yang terbit' : 'Publikasi live belum tersedia'}
         </span>
       </header>
 
@@ -1456,6 +1476,24 @@ export function ComposerProView({
                   <p className="text-xs text-muted">Masih simulasi. Jadwal dijalankan droply-server, jadi tab boleh ditutup asalkan server tetap menyala.</p>
                 </div>
               )}
+            {youtubeAccounts > 0 && (
+              <div className="rounded-xl border border-tint/10 bg-tint/[0.03] p-3 space-y-1.5">
+                <label className="flex items-start gap-2 text-xs font-semibold text-body cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={liveYouTube}
+                    disabled={Boolean(liveBlocker)}
+                    onChange={(e) => setLiveWanted(e.target.checked)}
+                    className="mt-0.5 accent-[#4969EA]"
+                  />
+                  Upload asli ke YouTube (Private)
+                </label>
+                <p className="text-xs text-muted">
+                  {liveBlocker ?? `Ke channel ${youtubeChannel?.name}, selalu Private apa pun pilihan privasinya. Audiens: ${ytMeta.selfDeclaredMadeForKids ? 'dibuat untuk anak-anak' : 'tidak dibuat untuk anak-anak'}. Platform lain tetap simulasi.`}
+                </p>
+              </div>
+            )}
+
             {/* Action Buttons */}
             <div className="space-y-2">
               <button
@@ -1465,7 +1503,7 @@ export function ComposerProView({
                 className="w-full py-2.5 rounded-xl text-xs font-bold droply-glow-btn text-white disabled:opacity-40 flex items-center justify-center gap-2 transition cursor-pointer"
               >
                 <FlaskConical className="w-4 h-4" />
-                {isSubmitting ? 'Mengirim ke server…' : scheduleLater ? 'Jadwalkan Simulasi' : 'Tes Simulasi (Dry-Run)'}: {matrix?.targets.length ?? 0} postingan
+                {isSubmitting ? 'Mengirim ke server…' : liveYouTube ? (scheduleLater ? 'Jadwalkan (YouTube asli)' : 'Upload sekarang (YouTube asli)') : scheduleLater ? 'Jadwalkan Simulasi' : 'Tes Simulasi (Dry-Run)'}: {matrix?.targets.length ?? 0} postingan
               </button>
 
               <div className="flex gap-2">
@@ -1478,7 +1516,7 @@ export function ComposerProView({
                   <Save className="w-3.5 h-3.5" />
                   Simpan draf
                 </button>
-                <p className="flex-1 self-center text-xs text-muted">Upload asli belum tersedia. Simulasi tidak menerbitkan apa pun.</p>
+                <p className="flex-1 self-center text-xs text-muted">{liveYouTube ? 'Draf tidak diupload sampai dijadwalkan atau dijalankan.' : 'Simulasi tidak menerbitkan apa pun.'}</p>
               </div>
               {hasBlockers && (
                 <p className="text-xs text-rose-700 dark:text-rose-300 text-center">
